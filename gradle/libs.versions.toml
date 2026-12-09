@@ -10,7 +10,7 @@ jvmTarget = "11"
 
 agp = "9.5.3"
 kotest = "6.2.7"
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 kotlinxCoroutinesTest = "1.11.0"
 vanniktechMavenPublish = "0.37.0"
 
