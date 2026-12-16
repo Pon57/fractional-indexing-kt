@@ -24,6 +24,11 @@ val runPerformanceTests = providers.gradleProperty("runPerformanceTests")
     .map { it.toBooleanStrict() }
     .getOrElse(false)
 
+dependencyLocking {
+    lockAllConfigurations()
+    lockMode.set(LockMode.STRICT)
+}
+
 kotlin {
     @OptIn(ExperimentalAbiValidation::class)
     abiValidation()

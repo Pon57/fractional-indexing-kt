@@ -4,6 +4,11 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform)
 }
 
+dependencyLocking {
+    lockAllConfigurations()
+    lockMode.set(LockMode.STRICT)
+}
+
 kotlin {
     jvm {
         compilerOptions {

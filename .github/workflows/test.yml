@@ -70,6 +70,15 @@ jobs:
       - name: Run test target
         run: ./gradlew ${{ matrix.target }} --no-configuration-cache
 
+      - name: Verify Gradle lockfiles from scratch
+        if: matrix.target == 'testAndroidHostTest'
+        run: |
+          locks=(settings-gradle.lockfile library/gradle.lockfile example/gradle.lockfile)
+          rm -- "${locks[@]}"
+          ./gradlew :library:dependencies :example:dependencies :library:testAndroidHostTest \
+            --write-locks --no-configuration-cache
+          git diff --exit-code -- "${locks[@]}"
+
       - name: Verify the generated npm workspace manifests
         if: matrix.target == 'jsNodeTest'
         run: |
