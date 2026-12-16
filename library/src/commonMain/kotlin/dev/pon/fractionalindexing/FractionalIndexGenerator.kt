@@ -9,9 +9,6 @@ import dev.pon.fractionalindexing.internal.rebalanceKeys
  * See also the extension functions [before], [after], and [between] on [FractionalIndex].
  */
 public object FractionalIndexGenerator {
-    // Return at each API boundary so an empty request never enters validation or generation.
-    private val noKeys = emptyList<FractionalIndex>()
-
     /** Returns a new index that sorts **before** [index]. */
     public fun before(index: FractionalIndex): FractionalIndex = FractionalIndexGeneratorCore.before(index)
 
@@ -53,7 +50,7 @@ public object FractionalIndexGenerator {
         lowerEndpoint: FractionalIndex?,
         upperEndpoint: FractionalIndex?,
     ): Result<List<FractionalIndex>> {
-        if (count == 0) return Result.success(noKeys)
+        if (count == 0) return Result.success(emptyList())
         return FractionalIndexGeneratorCore.rebalanceKeys(count, lowerEndpoint, upperEndpoint)
     }
 
@@ -72,7 +69,7 @@ public object FractionalIndexGenerator {
         lowerEndpoint: FractionalIndex?,
         upperEndpoint: FractionalIndex?,
     ): List<FractionalIndex> {
-        if (count == 0) return noKeys
+        if (count == 0) return emptyList()
         return FractionalIndexGeneratorCore.rebalanceKeys(count, lowerEndpoint, upperEndpoint).getOrThrow()
     }
 }
