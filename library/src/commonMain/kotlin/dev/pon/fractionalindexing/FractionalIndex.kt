@@ -311,7 +311,8 @@ public class FractionalIndex private constructor(
         }
 
         internal fun isCompactMinor(minor: UByteArray): Boolean {
-            return minor.isNotEmpty() &&
+            // Calling isNotEmpty() here boxes the UByteArray as a Collection on the JVM.
+            return minor.size > 0 &&
                 minor.last() == TERMINATOR &&
                 isCompactFirstByte(minor.first())
         }
