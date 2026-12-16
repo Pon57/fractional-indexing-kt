@@ -18,6 +18,6 @@ plugins.withType<NodeJsRootPlugin> {
         override("diff", "8.0.3")
         override("serialize-javascript", "7.1.4")
         // Mocha and karma-webpack still request vulnerable minimatch versions.
-        override("minimatch@>=7 <11", "11.0.5")
+        override("minimatch@>=7 <11", "11.0.13")
     }
 }
