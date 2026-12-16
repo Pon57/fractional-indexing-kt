@@ -14,6 +14,8 @@ class FractionalIndexGeneratorRebalanceWindowLayoutTest {
             listOf("7f80", "80", "807f80", "8080", "80bf80", "8180", "81bf80", "8280", "82bf80"), // compact frontier
             listOf("4080", "80", "9580", "aa80", "bf80"), // terminator pivot
             listOf("3b6080", "3b6680", "3b6c80", "3b7380", "3b7980", "3b80"), // shorter upper bound
+            listOf("3b80", "3b8880", "3b9080", "3b9980", "3ba180", "3baa80"), // shorter lower bound
+            listOf("7fa080", "7fa09f80", "7fa14080", "7fa180", "7fa1bf80", "7fa24080"), // unequal tails
         )
         for (expected in layouts) {
             val generated = FractionalIndexGenerator.rebalanceOrThrow(
@@ -23,6 +25,24 @@ class FractionalIndexGeneratorRebalanceWindowLayoutTest {
             )
             assertEquals(expected, generated.map(FractionalIndex::toHexString))
         }
+    }
+
+    @Test
+    fun rebalance_singleBytePivot_preservesBothRankBoundaries() {
+        val lower = FractionalIndex.fromHexStringOrThrow("7fa080")
+        val upper = FractionalIndex.fromHexStringOrThrow("7fa280")
+
+        // After-ranks grow at 128, before-ranks at 129. Only odd counts include the pivot.
+        val odd = FractionalIndexGenerator.rebalanceOrThrow(259, lower, upper)
+        assertEquals(
+            listOf("7fa0ff80", "7fa0ff8180", "7fa180", "7fa20080", "7fa20180"),
+            odd.subList(127, 132).map(FractionalIndex::toHexString),
+        )
+        val even = FractionalIndexGenerator.rebalanceOrThrow(260, lower, upper)
+        assertEquals(
+            listOf("7fa0ff8180", "7fa0ff8280", "7fa2007f80", "7fa20080"),
+            even.subList(128, 132).map(FractionalIndex::toHexString),
+        )
     }
 
     @Test

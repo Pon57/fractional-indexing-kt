@@ -4,63 +4,37 @@ import dev.pon.fractionalindexing.FractionalIndex
 
 internal fun FractionalIndexGeneratorCore.rebalanceAcrossLengthBoundaryOrNull(
     count: Int,
-    lowerExclusive: FractionalIndex,
-    upperExclusive: FractionalIndex,
+    window: RebalanceMinorWindow,
     depth: Int,
 ): List<FractionalIndex>? {
-    val boundary = analyzeLengthBoundaryWindowOrNull(
-        lowerExclusive = lowerExclusive,
-        upperExclusive = upperExclusive,
-    ) ?: return null
+    val evenlySpaced = window.evenlySpacedOrNull(count)
+    if (window.lower.minor.size > window.upper.minor.size) return evenlySpaced
 
-    val evenlySpaced = buildEvenlySpacedMinorGapOrNull(
-        count = count,
-        major = boundary.major,
-        prefix = boundary.boundaryMinor,
-        prefixLength = boundary.prefixLength,
-        leftByte = if (boundary.shorterLower) TERMINATOR_INT else boundary.boundaryByte,
-        rightByte = if (boundary.shorterLower) boundary.boundaryByte else TERMINATOR_INT,
-    )
-    if (!boundary.shorterLower) return evenlySpaced
-
-    return bestRebalanceCandidateOrNull(lowerExclusive, upperExclusive) {
+    return bestRebalanceCandidateOrNull(window.lower, window.upper) {
         consider(evenlySpaced)
-        consider(rebalanceFromExtendedLowerBoundaryOrNull(count, lowerExclusive, upperExclusive, depth))
+        consider(rebalanceFromExtendedLowerBoundaryOrNull(count, window, depth))
     }
 }
 
 private fun FractionalIndexGeneratorCore.rebalanceFromExtendedLowerBoundaryOrNull(
     count: Int,
-    lowerExclusive: FractionalIndex,
-    upperExclusive: FractionalIndex,
+    window: RebalanceMinorWindow,
     depth: Int,
 ): List<FractionalIndex>? {
-    if (count == 0) {
-        return emptyList()
-    }
-
     val pivot = fractionalIndexFromOwnedMinor(
-        major = lowerExclusive.major,
-        minor = extendMinorWithTerminator(lowerExclusive.minor),
+        major = window.lower.major,
+        minor = extendMinorWithTerminator(window.lower.minor),
     )
-    if (pivot <= lowerExclusive || pivot >= upperExclusive) {
-        return null
-    }
+    if (pivot <= window.lower || pivot >= window.upper) return null
 
-    // This candidate is intentionally one-sided: it exists to harvest the first
-    // shorter key unlocked by extending the lower boundary. We only keep it when
-    // that asymmetric profile beats the more balanced alternatives above.
-    val generated = ArrayList<FractionalIndex>(count)
-    generated.add(pivot)
-    if (count > 1) {
-        generated.addAll(
-            rebalanceWithinExclusiveBounds(
-                count = count - 1,
-                lowerExclusive = pivot,
-                upperExclusive = upperExclusive,
-                depth = depth + 1,
-            ),
-        )
-    }
-    return generated
+    // Use the newly available short key first, then distribute the rest to its right.
+    return buildFixedPivotRebalanceCandidate(
+        leftCount = 0,
+        includePivot = true,
+        rightCount = count - 1,
+        lowerExclusive = window.lower,
+        pivot = pivot,
+        upperExclusive = window.upper,
+        depth = depth,
+    )
 }

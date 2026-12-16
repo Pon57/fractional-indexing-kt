@@ -2,122 +2,47 @@ package dev.pon.fractionalindexing.internal
 
 import dev.pon.fractionalindexing.FractionalIndex
 
-internal class RebalanceSameMajorGapWindow(
-    val major: Long,
-    val leftMinor: UByteArray,
-    val rightMinor: UByteArray,
-    val prefixLength: Int,
-    val leftByte: Int,
-    val rightByte: Int,
-)
+// For equal majors, every direct pivot uses the same prefix. Stop at the first
+// differing byte or the shorter minor's terminator, whichever comes first.
+internal class RebalanceMinorWindow(
+    val lower: FractionalIndex,
+    val upper: FractionalIndex,
+) {
+    val prefixLength: Int
+    val leftByte: Int
+    val rightByte: Int
+    val isLengthBoundary: Boolean
+    val hasSingleBytePivot: Boolean
 
-internal class RebalanceLengthBoundaryWindow(
-    val major: Long,
-    val boundaryMinor: UByteArray,
-    val prefixLength: Int,
-    val shorterLower: Boolean,
-    val boundaryByte: Int,
-)
+    init {
+        val left = lower.minor
+        val right = upper.minor
+        val limit = minOf(left.lastIndex, right.lastIndex)
+        var index = 0
+        while (index < limit && left[index] == right[index]) index++
 
-internal fun FractionalIndexGeneratorCore.analyzeSameMajorGapOrNull(
-    lowerExclusive: FractionalIndex,
-    upperExclusive: FractionalIndex,
-): RebalanceSameMajorGapWindow? {
-    if (lowerExclusive.major != upperExclusive.major) {
-        return null
-    }
+        prefixLength = index
+        leftByte = left[index].toInt()
+        rightByte = right[index].toInt()
+        isLengthBoundary = index == limit
+        hasSingleBytePivot = left.size == right.size && index == limit - 1 && rightByte - leftByte == 2
 
-    val leftMinor = lowerExclusive.minor
-    val rightMinor = upperExclusive.minor
-    val comparisonLength = minOf(leftMinor.size, rightMinor.size) - 1
-    for (index in 0 until comparisonLength) {
-        val leftByte = leftMinor[index].toInt()
-        val rightByte = rightMinor[index].toInt()
-        if (leftByte == rightByte) {
-            continue
-        }
-        if (leftByte > rightByte) {
-            throw IllegalArgumentException(INVALID_BOUNDS_MESSAGE)
-        }
-        return RebalanceSameMajorGapWindow(
-            major = lowerExclusive.major,
-            leftMinor = leftMinor,
-            rightMinor = rightMinor,
-            prefixLength = index,
-            leftByte = leftByte,
-            rightByte = rightByte,
-        )
-    }
-
-    return null
-}
-
-internal fun FractionalIndexGeneratorCore.analyzeSingleBytePivotGapOrNull(
-    lowerExclusive: FractionalIndex,
-    upperExclusive: FractionalIndex,
-): RebalanceSameMajorGapWindow? {
-    val gap = analyzeSameMajorGapOrNull(
-        lowerExclusive = lowerExclusive,
-        upperExclusive = upperExclusive,
-    ) ?: return null
-    if (gap.leftMinor.size != gap.rightMinor.size || gap.leftMinor.size < 2) {
-        return null
-    }
-
-    val pivotIndex = gap.leftMinor.lastIndex - 1
-    if (gap.prefixLength != pivotIndex) {
-        return null
-    }
-    if (gap.rightByte != gap.leftByte + 2) {
-        return null
-    }
-    return gap
-}
-
-internal fun FractionalIndexGeneratorCore.analyzeLengthBoundaryWindowOrNull(
-    lowerExclusive: FractionalIndex,
-    upperExclusive: FractionalIndex,
-): RebalanceLengthBoundaryWindow? {
-    if (lowerExclusive.major != upperExclusive.major) {
-        return null
-    }
-
-    val leftMinor = lowerExclusive.minor
-    val rightMinor = upperExclusive.minor
-    if (leftMinor.size == rightMinor.size) {
-        return null
-    }
-
-    val sharedPrefixLength = minOf(leftMinor.size, rightMinor.size) - 1
-    for (index in 0 until sharedPrefixLength) {
-        if (leftMinor[index] != rightMinor[index]) {
-            return null
+        // A lower terminator may also occur inside the longer upper minor.
+        require(leftByte < rightByte || (leftByte == rightByte && index == left.lastIndex)) {
+            FractionalIndexGeneratorCore.INVALID_BOUNDS_MESSAGE
         }
     }
 
-    return if (leftMinor.size < rightMinor.size) {
-        val boundaryByte = rightMinor[sharedPrefixLength].toInt()
-        if (boundaryByte < TERMINATOR_INT) {
-            throw IllegalArgumentException(INVALID_BOUNDS_MESSAGE)
-        }
-        RebalanceLengthBoundaryWindow(
-            major = lowerExclusive.major,
-            boundaryMinor = rightMinor,
-            prefixLength = sharedPrefixLength,
-            shorterLower = true,
-            boundaryByte = boundaryByte,
-        )
-    } else {
-        val boundaryByte = leftMinor[sharedPrefixLength].toInt()
-        if (boundaryByte >= TERMINATOR_INT) {
-            throw IllegalArgumentException(INVALID_BOUNDS_MESSAGE)
-        }
-        RebalanceLengthBoundaryWindow(
-            major = lowerExclusive.major,
-            boundaryMinor = leftMinor,
-            prefixLength = sharedPrefixLength,
-            shorterLower = false,
-            boundaryByte = boundaryByte,
-        )
+    fun keyAt(pivotByte: Int): FractionalIndex = fractionalIndexFromOwnedMinor(
+        major = lower.major,
+        minor = buildMinorAtPivot(lower.minor, prefixLength, pivotByte.toUByte()),
+    )
+
+    fun evenlySpacedOrNull(count: Int): List<FractionalIndex>? {
+        val gap = rightByte - leftByte
+        if (gap - 1 < count) return null
+
+        val divisor = count + 1
+        return List(count) { offset -> keyAt(leftByte + gap * (offset + 1) / divisor) }
     }
 }
