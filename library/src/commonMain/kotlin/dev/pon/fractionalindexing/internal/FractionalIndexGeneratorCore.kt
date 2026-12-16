@@ -141,34 +141,13 @@ internal object FractionalIndexGeneratorCore {
         count: Int,
         lowerEndpoint: FractionalIndex?,
         upperEndpoint: FractionalIndex?,
-    ): Result<List<FractionalIndex>> = invalidArgumentToResult {
-        validateRebalanceArgumentsOrThrow(
-            count = count,
-            lowerEndpoint = lowerEndpoint,
-            upperEndpoint = upperEndpoint,
-        )
-    }.fold(
-        onSuccess = {
-            Result.success(
-                rebalanceKeysOrThrow(
-                    count = count,
-                    lowerEndpoint = lowerEndpoint,
-                    upperEndpoint = upperEndpoint,
-                ),
-            )
-        },
-        onFailure = { Result.failure(it) },
-    )
+    ): Result<List<FractionalIndex>> = rebalanceKeys(count, lowerEndpoint, upperEndpoint)
 
     fun rebalanceOrThrow(
         count: Int,
         lowerEndpoint: FractionalIndex?,
         upperEndpoint: FractionalIndex?,
-    ): List<FractionalIndex> = rebalanceKeysOrThrow(
-        count = count,
-        lowerEndpoint = lowerEndpoint,
-        upperEndpoint = upperEndpoint,
-    )
+    ): List<FractionalIndex> = rebalance(count, lowerEndpoint, upperEndpoint).getOrThrow()
 
     private val BEFORE_DEFAULT_MINOR = ubyteArrayOf(
         (FractionalIndex.TERMINATOR - 1u).toUByte(),

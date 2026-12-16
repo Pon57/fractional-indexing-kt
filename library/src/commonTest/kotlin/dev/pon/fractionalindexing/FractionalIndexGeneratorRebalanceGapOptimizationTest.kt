@@ -15,9 +15,7 @@ class FractionalIndexGeneratorRebalanceGapOptimizationTest {
             lowerEndpoint = lower,
             upperEndpoint = upper,
         )
-        val nextInsertionLengths = generated
-            .windowed(size = 2)
-            .map { (left, right) -> FractionalIndexGenerator.between(left, right).getOrThrow().encodedLength }
+        val nextInsertionLengths = generated.nextInsertionLengths()
 
         assertEquals(4, generated.subList(1, generated.lastIndex).maxOf { it.encodedLength })
         assertEquals(7, generated.subList(1, generated.lastIndex).sumOf { it.encodedLength })
@@ -43,9 +41,7 @@ class FractionalIndexGeneratorRebalanceGapOptimizationTest {
             lowerEndpoint = lower,
             upperEndpoint = upper,
         )
-        val nextInsertionLengths = generated
-            .windowed(size = 2)
-            .map { (left, right) -> FractionalIndexGenerator.between(left, right).getOrThrow().encodedLength }
+        val nextInsertionLengths = generated.nextInsertionLengths()
 
         assertEquals(
             2,
@@ -89,9 +85,7 @@ class FractionalIndexGeneratorRebalanceGapOptimizationTest {
             upperEndpoint = upper,
         )
         val interior = generated.subList(1, generated.lastIndex)
-        val nextInsertionLengths = generated
-            .windowed(size = 2)
-            .map { (left, right) -> FractionalIndexGenerator.between(left, right).getOrThrow().encodedLength }
+        val nextInsertionLengths = generated.nextInsertionLengths()
 
         assertEquals(
             listOf("3b80", "3d80", "3f80"),
@@ -112,9 +106,7 @@ class FractionalIndexGeneratorRebalanceGapOptimizationTest {
             upperEndpoint = upper,
         )
         val interior = generated.subList(1, generated.lastIndex)
-        val nextInsertionLengths = generated
-            .windowed(size = 2)
-            .map { (left, right) -> FractionalIndexGenerator.between(left, right).getOrThrow().encodedLength }
+        val nextInsertionLengths = generated.nextInsertionLengths()
 
         assertEquals(3, interior.maxOf { it.encodedLength }, "generated=${generated.map { it.toHexString() }}")
         assertEquals(43, interior.sumOf { it.encodedLength }, "generated=${generated.map { it.toHexString() }}")
@@ -142,9 +134,7 @@ class FractionalIndexGeneratorRebalanceGapOptimizationTest {
                 lowerEndpoint = lower,
                 upperEndpoint = upper,
             )
-            val nextInsertionLengths = generated
-                .windowed(size = 2)
-                .map { (left, right) -> FractionalIndexGenerator.between(left, right).getOrThrow().encodedLength }
+            val nextInsertionLengths = generated.nextInsertionLengths()
 
             assertEquals(
                 3,

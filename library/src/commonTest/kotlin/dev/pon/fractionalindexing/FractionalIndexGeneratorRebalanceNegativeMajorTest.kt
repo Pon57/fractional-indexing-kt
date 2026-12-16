@@ -58,9 +58,7 @@ class FractionalIndexGeneratorRebalanceNegativeMajorTest {
             lowerEndpoint = lower,
             upperEndpoint = upper,
         )
-        val nextInsertionLengths = generated
-            .windowed(size = 2)
-            .map { (left, right) -> FractionalIndexGenerator.between(left, right).getOrThrow().encodedLength }
+        val nextInsertionLengths = generated.nextInsertionLengths()
 
         assertEquals(
             2,
@@ -202,9 +200,7 @@ class FractionalIndexGeneratorRebalanceNegativeMajorTest {
             lowerEndpoint = lower,
             upperEndpoint = upper,
         )
-        val nextInsertionLengths = generated
-            .windowed(size = 2)
-            .map { (left, right) -> FractionalIndexGenerator.between(left, right).getOrThrow().encodedLength }
+        val nextInsertionLengths = generated.nextInsertionLengths()
 
         assertEquals(
             3,

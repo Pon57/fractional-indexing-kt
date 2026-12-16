@@ -115,42 +115,24 @@ private class FallbackRebalancePlanAccumulator(
         checkNotNull(bestPlan) { "fallback candidates must not be empty" }
 }
 
-internal fun FractionalIndexGeneratorCore.rebalanceKeysOrThrow(
+internal fun FractionalIndexGeneratorCore.rebalanceKeys(
     count: Int,
     lowerEndpoint: FractionalIndex?,
     upperEndpoint: FractionalIndex?,
-): List<FractionalIndex> {
-    validateRebalanceArgumentsOrThrow(
-        count = count,
-        lowerEndpoint = lowerEndpoint,
-        upperEndpoint = upperEndpoint,
-    )
-    if (count == 0) {
-        return emptyList()
+): Result<List<FractionalIndex>> = invalidArgumentToResult {
+    validateRebalanceArgumentsOrThrow(count, lowerEndpoint, upperEndpoint)
+}.map {
+    // Only validation errors belong in the Result. Generation errors must propagate.
+    when {
+        count == 0 -> emptyList()
+        upperEndpoint == null -> rebalanceFrom(count, lowerEndpoint ?: DEFAULT_INDEX)
+        lowerEndpoint == null -> rebalanceTo(count, upperEndpoint)
+        count == 1 -> listOf(lowerEndpoint)
+        else -> rebalanceWithinEndpoints(count, lowerEndpoint, upperEndpoint)
     }
-
-    if (lowerEndpoint == null) {
-        return if (upperEndpoint == null) {
-            rebalanceUnbounded(count)
-        } else {
-            rebalanceWithUpperEndpointOnly(count = count, upperEndpoint = upperEndpoint)
-        }
-    }
-    if (upperEndpoint == null) {
-        return rebalanceWithLowerEndpointOnly(count = count, lowerEndpoint = lowerEndpoint)
-    }
-
-    if (lowerEndpoint.compareTo(upperEndpoint) == 0) {
-        return listOf(lowerEndpoint)
-    }
-    return rebalanceWithinEndpoints(
-        count = count,
-        lowerEndpoint = lowerEndpoint,
-        upperEndpoint = upperEndpoint,
-    )
 }
 
-internal fun FractionalIndexGeneratorCore.validateRebalanceArgumentsOrThrow(
+private fun FractionalIndexGeneratorCore.validateRebalanceArgumentsOrThrow(
     count: Int,
     lowerEndpoint: FractionalIndex?,
     upperEndpoint: FractionalIndex?,
@@ -166,22 +148,7 @@ internal fun FractionalIndexGeneratorCore.validateRebalanceArgumentsOrThrow(
     }
 }
 
-private fun FractionalIndexGeneratorCore.rebalanceUnbounded(
-    count: Int,
-): List<FractionalIndex> {
-    val generated = ArrayList<FractionalIndex>(count)
-    var current = DEFAULT_INDEX
-    generated.add(current)
-
-    repeat(count - 1) {
-        current = after(current)
-        generated.add(current)
-    }
-
-    return generated
-}
-
-private fun FractionalIndexGeneratorCore.rebalanceWithLowerEndpointOnly(
+private fun FractionalIndexGeneratorCore.rebalanceFrom(
     count: Int,
     lowerEndpoint: FractionalIndex,
 ): List<FractionalIndex> {
@@ -196,7 +163,7 @@ private fun FractionalIndexGeneratorCore.rebalanceWithLowerEndpointOnly(
     return generated
 }
 
-private fun FractionalIndexGeneratorCore.rebalanceWithUpperEndpointOnly(
+private fun FractionalIndexGeneratorCore.rebalanceTo(
     count: Int,
     upperEndpoint: FractionalIndex,
 ): List<FractionalIndex> {
