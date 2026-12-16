@@ -137,11 +137,14 @@ This library follows [Semantic Versioning](https://semver.org/).
 
 ## Kotlin/JS and Wasm dependencies
 
-Gradle owns the npm workspaces. Run `./gradlew kotlinUpgradePackageLock kotlinWasmUpgradePackageLock --no-configuration-cache` after changing the Kotlin plugin, npm overrides or project version. Commit the changes under `kotlin-js-store/`. The JS `package.json` files are generated snapshots for Dependabot. Edit the Gradle build scripts to change their contents.
+Gradle generates the npm workspaces. After changing Kotlin, npm overrides or the project version, run
+`./gradlew kotlinUpgradePackageLock kotlinWasmUpgradePackageLock --no-configuration-cache` and commit the changes under `kotlin-js-store/`.
+The JS `package.json` files are generated copies for Renovate and Dependabot. Change dependencies in Gradle.
 
-The **Kotlin/JS Lock Maintenance** workflow runs weekly and can also run manually on `main`. It resolves fresh dependencies with a seven-day minimum release age and audits both workspaces. A change must pass the Node.js, Chromium and ABI checks before the repository App opens a signed PR. Merge or close an existing maintenance PR before requesting another one.
+Renovate refreshes the JS lock weekly with the repository's seven-day minimum release age. The Wasm workspace has no external npm dependencies.
+CI compares the JS manifests with Gradle's output and audits lock maintenance PRs for high and critical findings.
 
-Run `./gradlew jsNodeTest wasmJsNodeTest jsBrowserTest --no-configuration-cache` to verify the committed locks. The first browser run downloads Chromium through Playwright.
+Run `./gradlew jsNodeTest wasmJsNodeTest jsBrowserTest --no-configuration-cache` to verify both locks. Playwright downloads Chromium on the first browser run.
 
 ## Performance Regression Check
 

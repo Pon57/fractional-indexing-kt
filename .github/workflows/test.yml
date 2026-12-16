@@ -70,12 +70,17 @@ jobs:
       - name: Run test target
         run: ./gradlew ${{ matrix.target }} --no-configuration-cache
 
-      - name: Verify the npm manifests used by Dependabot
+      - name: Verify the generated npm workspace manifests
         if: matrix.target == 'jsNodeTest'
         run: |
           for manifest in build/js/package.json build/js/packages/*/package.json; do
             diff -u "kotlin-js-store/${manifest#build/js/}" "$manifest"
           done
+
+      - name: Audit refreshed npm dependencies
+        if: matrix.target == 'jsNodeTest' && github.head_ref == 'renovate/lock-file-maintenance'
+        working-directory: kotlin-js-store
+        run: npm audit --package-lock-only --audit-level=high
 
   jvm-observation:
     name: "JVM tests and performance observation"
