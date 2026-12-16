@@ -135,6 +135,18 @@ This library follows [Semantic Versioning](https://semver.org/).
 - CI runs `./gradlew :library:checkKotlinAbi --no-configuration-cache` to detect binary-incompatible public API changes.
 - When intentionally changing public API, regenerate the baseline with `./gradlew :library:updateKotlinAbi --no-configuration-cache` and commit the updated ABI dump files under `library/api/`.
 
+## Gradle dependency locking
+
+The library and example use strict dependency locking. To refresh both projects, keep the committed locks in place and run this command with Android SDK 36 installed.
+
+```shell
+./gradlew :library:dependencies :example:dependencies :library:testAndroidHostTest --write-locks --no-configuration-cache
+```
+
+The Android host test resolves `androidApis`, which the dependency reports alone can miss.
+Use macOS to recreate the locks from scratch because Kotlin registers an additional SwiftPM configuration there.
+CI checks fresh generation on macOS and an in-place update on Linux. Review and commit all changed `*.lockfile` files.
+
 ## Kotlin/JS and Wasm dependencies
 
 Gradle generates the npm workspaces. After changing Kotlin, npm overrides or the project version, run

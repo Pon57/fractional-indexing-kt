@@ -70,6 +70,18 @@ jobs:
       - name: Run test target
         run: ./gradlew ${{ matrix.target }} --no-configuration-cache
 
+      - name: Verify Gradle lockfiles
+        if: matrix.target == 'macosArm64Test' || matrix.target == 'testAndroidHostTest'
+        run: |
+          locks=(settings-gradle.lockfile library/gradle.lockfile example/gradle.lockfile)
+          # Only macOS can recreate the full lock state, including SwiftPM metadata.
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            rm -- "${locks[@]}"
+          fi
+          ./gradlew :library:dependencies :example:dependencies :library:testAndroidHostTest \
+            --write-locks --no-configuration-cache
+          git diff --exit-code -- "${locks[@]}"
+
       - name: Verify the generated npm workspace manifests
         if: matrix.target == 'jsNodeTest'
         run: |
