@@ -2,138 +2,84 @@ package dev.pon.fractionalindexing.internal
 
 import dev.pon.fractionalindexing.FractionalIndex
 
-private data class RebalanceSplitWindow(
-    val totalCount: Int,
-    val minLeft: Int,
-    val maxLeft: Int,
-    val leftAvailable: ULong,
-    val rightAvailable: ULong,
-)
-
-internal data class FixedPivotCandidateRequest(
-    val distributedCount: Int,
-    val leftCounts: Iterable<Int>?,
-    val includePivot: Boolean,
-)
-
-internal fun buildCapacityBasedFixedPivotCandidateRequests(
-    count: Int,
-    leftAvailable: ULong,
-    rightAvailable: ULong,
-    exhaustive: Boolean = false,
-): List<FixedPivotCandidateRequest> = buildList(2) {
-    add(
-        FixedPivotCandidateRequest(
-            distributedCount = count,
-            leftCounts = candidateLeftCountsWithoutPivotOrNull(
-                count = count,
-                leftAvailable = leftAvailable,
-                rightAvailable = rightAvailable,
-                exhaustive = exhaustive,
-            ),
-            includePivot = false,
-        ),
-    )
-    if (count > 0) {
-        add(
-            FixedPivotCandidateRequest(
-                distributedCount = count - 1,
-                leftCounts = candidateLeftCountsAroundPivotOrNull(
-                    remaining = count - 1,
-                    leftAvailable = leftAvailable,
-                    rightAvailable = rightAvailable,
-                    exhaustive = exhaustive,
-                ),
-                includePivot = true,
-            ),
-        )
-    }
-}
-
-internal fun candidateLeftCountsWithoutPivotOrNull(
-    count: Int,
-    leftAvailable: ULong,
-    rightAvailable: ULong,
-    exhaustive: Boolean = false,
-): List<Int>? {
-    val splitWindow = buildRebalanceSplitWindowOrNull(
-        totalCount = count,
-        leftAvailable = leftAvailable,
-        rightAvailable = rightAvailable,
-    ) ?: return null
-    return if (exhaustive) {
-        (splitWindow.minLeft..splitWindow.maxLeft).toList()
-    } else {
-        listOf(splitWindow.centeredLeftCount())
-    }
-}
-
-internal fun candidateLeftCountsAroundPivotOrNull(
-    remaining: Int,
-    leftAvailable: ULong,
-    rightAvailable: ULong,
-    exhaustive: Boolean = false,
-): List<Int>? {
-    val splitWindow = buildRebalanceSplitWindowOrNull(
-        totalCount = remaining,
-        leftAvailable = leftAvailable,
-        rightAvailable = rightAvailable,
-    ) ?: return null
-    return if (exhaustive) {
-        (splitWindow.minLeft..splitWindow.maxLeft).toList()
-    } else {
-        buildPivotCandidateLeftCounts(
-            remaining = remaining,
-            splitWindow = splitWindow,
-            preferredLeftCount = splitWindow.proportionalLeftCount(),
-        )
-    }
-}
-
-private fun buildPivotCandidateLeftCounts(
-    remaining: Int,
-    splitWindow: RebalanceSplitWindow,
-    preferredLeftCount: Int,
-): List<Int> {
-    return linkedSetOf(
-        preferredLeftCount,
-        remaining / 2,
-        (remaining + 1) / 2,
-        preferredLeftCount - 1,
-        preferredLeftCount + 1,
-        splitWindow.minLeft,
-        splitWindow.maxLeft,
-        0,
-        remaining,
-    ).filter { it in splitWindow.minLeft..splitWindow.maxLeft }
-}
-
 internal fun FractionalIndexGeneratorCore.chooseBestFixedPivotCandidateOrNull(
+    count: Int,
     lowerExclusive: FractionalIndex,
     pivot: FractionalIndex,
     upperExclusive: FractionalIndex,
-    requests: Iterable<FixedPivotCandidateRequest>,
+    leftAvailable: ULong,
+    rightAvailable: ULong,
     depth: Int,
+    exhaustive: Boolean = false,
 ): List<FractionalIndex>? {
-    return bestRebalanceCandidateOrNull(
-        lowerExclusive = lowerExclusive,
-        upperExclusive = upperExclusive,
-    ) {
-        for (request in requests) {
-            consider(
-                request.leftCounts?.let { leftCounts ->
-                    buildShortestFixedPivotCandidate(
-                        distributedCount = request.distributedCount,
-                        leftCounts = leftCounts,
-                        includePivot = request.includePivot,
-                        lowerExclusive = lowerExclusive,
-                        pivot = pivot,
-                        upperExclusive = upperExclusive,
-                        depth = depth,
-                    )
-                },
-            )
-        }
+    fun bestSplit(includePivot: Boolean): List<FractionalIndex>? {
+        val distributedCount = if (includePivot) count - 1 else count
+        val leftCounts = candidateLeftCountsOrNull(
+            distributedCount = distributedCount,
+            leftAvailable = leftAvailable,
+            rightAvailable = rightAvailable,
+            includePivot = includePivot,
+            exhaustive = exhaustive,
+        ) ?: return null
+        return buildShortestFixedPivotCandidate(
+            distributedCount = distributedCount,
+            leftCounts = leftCounts,
+            includePivot = includePivot,
+            lowerExclusive = lowerExclusive,
+            pivot = pivot,
+            upperExclusive = upperExclusive,
+            depth = depth,
+        )
+    }
+
+    // Keep the split without the pivot first so it wins profile ties.
+    return bestRebalanceCandidateOrNull(lowerExclusive, upperExclusive) {
+        consider(bestSplit(includePivot = false))
+        if (count > 0) consider(bestSplit(includePivot = true))
+    }
+}
+
+private fun candidateLeftCountsOrNull(
+    distributedCount: Int,
+    leftAvailable: ULong,
+    rightAvailable: ULong,
+    includePivot: Boolean,
+    exhaustive: Boolean,
+): Iterable<Int>? {
+    check(distributedCount >= 0) { "distributedCount must be non-negative" }
+    val total = distributedCount.toULong()
+    val totalAvailable = leftAvailable + rightAvailable
+    if (totalAvailable < total) return null
+
+    // The right side must hold every key not assigned to the left.
+    val minLeft = distributedCount - minOf(rightAvailable, total).toInt()
+    val maxLeft = minOf(leftAvailable, total).toInt()
+    if (exhaustive) return minLeft..maxLeft
+
+    val half = distributedCount / 2
+    if (!includePivot) return listOf(half.coerceIn(minLeft, maxLeft))
+
+    val preferred = proportionalLeftCount(total, leftAvailable, totalAvailable).coerceIn(minLeft, maxLeft)
+    return linkedSetOf(
+        preferred,
+        half,
+        (distributedCount + 1) / 2,
+        preferred - 1,
+        preferred + 1,
+        minLeft,
+        maxLeft,
+        0,
+        distributedCount,
+    ).filter { it in minLeft..maxLeft }
+}
+
+private fun proportionalLeftCount(total: ULong, leftAvailable: ULong, totalAvailable: ULong): Int {
+    if (total == 0uL) return 0
+    return if (leftAvailable <= ULong.MAX_VALUE / total) {
+        ((total * leftAvailable) / totalAvailable).toInt()
+    } else {
+        // Divide first to avoid overflow. A rounding difference of one is fine for this hint.
+        (leftAvailable / (totalAvailable / total)).coerceAtMost(total).toInt()
     }
 }
 
@@ -146,11 +92,8 @@ internal fun FractionalIndexGeneratorCore.buildShortestFixedPivotCandidate(
     upperExclusive: FractionalIndex,
     depth: Int,
 ): List<FractionalIndex> {
-    return bestRebalanceCandidateOrThrow(
-        lowerExclusive = lowerExclusive,
-        upperExclusive = upperExclusive,
-    ) {
-        leftCounts.forEach { leftCount ->
+    return bestRebalanceCandidateOrThrow(lowerExclusive, upperExclusive) {
+        for (leftCount in leftCounts) {
             consider(
                 buildFixedPivotRebalanceCandidate(
                     leftCount = leftCount,
@@ -166,7 +109,7 @@ internal fun FractionalIndexGeneratorCore.buildShortestFixedPivotCandidate(
     }
 }
 
-internal fun FractionalIndexGeneratorCore.buildFixedPivotRebalanceCandidate(
+private fun FractionalIndexGeneratorCore.buildFixedPivotRebalanceCandidate(
     leftCount: Int,
     includePivot: Boolean,
     rightCount: Int,
@@ -180,27 +123,11 @@ internal fun FractionalIndexGeneratorCore.buildFixedPivotRebalanceCandidate(
 
     val generated = ArrayList<FractionalIndex>(leftCount + rightCount + if (includePivot) 1 else 0)
     if (leftCount > 0) {
-        generated.addAll(
-            rebalanceWithinExclusiveBounds(
-                count = leftCount,
-                lowerExclusive = lowerExclusive,
-                upperExclusive = pivot,
-                depth = depth + 1,
-            ),
-        )
+        generated.addAll(rebalanceWithinExclusiveBounds(leftCount, lowerExclusive, pivot, depth + 1))
     }
-    if (includePivot) {
-        generated.add(pivot)
-    }
+    if (includePivot) generated.add(pivot)
     if (rightCount > 0) {
-        generated.addAll(
-            rebalanceWithinExclusiveBounds(
-                count = rightCount,
-                lowerExclusive = pivot,
-                upperExclusive = upperExclusive,
-                depth = depth + 1,
-            ),
-        )
+        generated.addAll(rebalanceWithinExclusiveBounds(rightCount, pivot, upperExclusive, depth + 1))
     }
     return generated
 }
@@ -276,60 +203,4 @@ internal fun FractionalIndexGeneratorCore.extraCompactSuccessorCapacityOrZero(
 
     val compactSuccessor = after(pivot)
     return if (compactSuccessor < upperExclusive) 1uL else 0uL
-}
-
-private fun buildRebalanceSplitWindowOrNull(
-    totalCount: Int,
-    leftAvailable: ULong,
-    rightAvailable: ULong,
-): RebalanceSplitWindow? {
-    check(totalCount >= 0) { "totalCount must be non-negative" }
-    if (totalCount == 0) {
-        return RebalanceSplitWindow(
-            totalCount = 0,
-            minLeft = 0,
-            maxLeft = 0,
-            leftAvailable = leftAvailable,
-            rightAvailable = rightAvailable,
-        )
-    }
-
-    val totalCountUnsigned = totalCount.toULong()
-    if ((leftAvailable + rightAvailable) < totalCountUnsigned) {
-        return null
-    }
-
-    val minLeft = if (rightAvailable >= totalCountUnsigned) {
-        0
-    } else {
-        (totalCountUnsigned - rightAvailable).toInt()
-    }
-    val maxLeft = minOf(leftAvailable, totalCountUnsigned).toInt()
-    return RebalanceSplitWindow(
-        totalCount = totalCount,
-        minLeft = minLeft,
-        maxLeft = maxLeft,
-        leftAvailable = leftAvailable,
-        rightAvailable = rightAvailable,
-    )
-}
-
-private fun RebalanceSplitWindow.centeredLeftCount(): Int =
-    (totalCount / 2).coerceIn(minLeft, maxLeft)
-
-private fun RebalanceSplitWindow.proportionalLeftCount(): Int {
-    if (totalCount == 0) {
-        return 0
-    }
-
-    val tc = totalCount.toULong()
-    val totalAvailable = leftAvailable + rightAvailable
-    val proportional = if (leftAvailable <= ULong.MAX_VALUE / tc) {
-        ((tc * leftAvailable) / totalAvailable).toInt()
-    } else {
-        // leftAvailable is too large for direct multiplication; divide first.
-        // May be off by 1 from rounding, which is acceptable for a proportional hint.
-        (leftAvailable / (totalAvailable / tc)).coerceAtMost(tc).toInt()
-    }
-    return proportional.coerceIn(minLeft, maxLeft)
 }

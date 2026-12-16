@@ -6,6 +6,26 @@ import kotlin.test.assertTrue
 
 class FractionalIndexGeneratorRebalanceWindowLayoutTest {
     @Test
+    fun rebalance_preservesExactKeysWhenComparingOptimizedLayouts() {
+        // Length profiles alone cannot detect a change in which tied candidate wins.
+        val layouts = listOf(
+            listOf("2080", "2880", "3080", "3880", "80", "c480", "c980"), // major gap
+            listOf("7fa080", "7fa180", "7fa1bf80", "7fa280"), // single-byte pivot
+            listOf("7f80", "80", "807f80", "8080", "80bf80", "8180", "81bf80", "8280", "82bf80"), // compact frontier
+            listOf("4080", "80", "9580", "aa80", "bf80"), // terminator pivot
+            listOf("3b6080", "3b6680", "3b6c80", "3b7380", "3b7980", "3b80"), // shorter upper bound
+        )
+        for (expected in layouts) {
+            val generated = FractionalIndexGenerator.rebalanceOrThrow(
+                count = expected.size,
+                lowerEndpoint = FractionalIndex.fromHexStringOrThrow(expected.first()),
+                upperEndpoint = FractionalIndex.fromHexStringOrThrow(expected.last()),
+            )
+            assertEquals(expected, generated.map(FractionalIndex::toHexString))
+        }
+    }
+
+    @Test
     fun rebalance_withBothEndpoints_includesEndpointsAndKeepsOrder() {
         val lower = FractionalIndex.default().before()
         val upper = FractionalIndex.default().after()

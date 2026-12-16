@@ -13,46 +13,19 @@ internal fun FractionalIndexGeneratorCore.rebalanceAcrossLengthBoundaryOrNull(
         upperExclusive = upperExclusive,
     ) ?: return null
 
-    return if (boundary.shorterLower) {
-        bestRebalanceCandidateOrNull(
-            lowerExclusive = lowerExclusive,
-            upperExclusive = upperExclusive,
-        ) {
-            consider(
-                if ((boundary.boundaryByte - TERMINATOR_INT - 1) >= count) {
-                    buildEvenlySpacedMinorGapRebalance(
-                        count = count,
-                        major = boundary.major,
-                        prefix = boundary.boundaryMinor,
-                        prefixLength = boundary.prefixLength,
-                        leftByte = TERMINATOR_INT,
-                        rightByte = boundary.boundaryByte,
-                    )
-                } else {
-                    null
-                },
-            )
-            consider(
-                rebalanceFromExtendedLowerBoundaryOrNull(
-                    count = count,
-                    lowerExclusive = lowerExclusive,
-                    upperExclusive = upperExclusive,
-                    depth = depth,
-                ),
-            )
-        }
-    } else {
-        if ((TERMINATOR_INT - boundary.boundaryByte - 1) < count) {
-            return null
-        }
-        buildEvenlySpacedMinorGapRebalance(
-            count = count,
-            major = boundary.major,
-            prefix = boundary.boundaryMinor,
-            prefixLength = boundary.prefixLength,
-            leftByte = boundary.boundaryByte,
-            rightByte = TERMINATOR_INT,
-        )
+    val evenlySpaced = buildEvenlySpacedMinorGapOrNull(
+        count = count,
+        major = boundary.major,
+        prefix = boundary.boundaryMinor,
+        prefixLength = boundary.prefixLength,
+        leftByte = if (boundary.shorterLower) TERMINATOR_INT else boundary.boundaryByte,
+        rightByte = if (boundary.shorterLower) boundary.boundaryByte else TERMINATOR_INT,
+    )
+    if (!boundary.shorterLower) return evenlySpaced
+
+    return bestRebalanceCandidateOrNull(lowerExclusive, upperExclusive) {
+        consider(evenlySpaced)
+        consider(rebalanceFromExtendedLowerBoundaryOrNull(count, lowerExclusive, upperExclusive, depth))
     }
 }
 

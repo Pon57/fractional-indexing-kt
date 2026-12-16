@@ -16,44 +16,16 @@ internal fun FractionalIndexGeneratorCore.rebalanceAcrossMajorGapOrNull(
     if (availableMajors < count.toULong()) {
         return null
     }
-    if (count == 1) {
-        return listOf(betweenOrThrow(lowerExclusive, upperExclusive))
-    }
+    if (count == 0) return emptyList()
+    if (count == 1) return listOf(betweenOrThrow(lowerExclusive, upperExclusive))
 
-    return bestRebalanceCandidateOrThrow(
-        lowerExclusive = lowerExclusive,
-        upperExclusive = upperExclusive,
-    ) {
-        consider(
-            buildEvenlySpacedMajorRebalance(
-                count = count,
-                lowerExclusive = lowerExclusive,
-                upperExclusive = upperExclusive,
-            ),
-        )
-        consider(
-            rebalanceAroundZeroMajorPivotOrNull(
-                count = count,
-                lowerExclusive = lowerExclusive,
-                upperExclusive = upperExclusive,
-                depth = depth,
-            ),
-        )
+    return bestRebalanceCandidateOrThrow(lowerExclusive, upperExclusive) {
+        consider(buildEvenlySpacedMajorRebalance(count, lowerExclusive, upperExclusive))
+        consider(rebalanceAroundZeroMajorPivotOrNull(count, lowerExclusive, upperExclusive, depth))
         if (count <= RebalanceThresholds.MAJOR_GAP_EDGE_CANDIDATE) {
-            consider(
-                rebalanceFromLowerMajorEdgeOrNull(
-                    count = count,
-                    lowerExclusive = lowerExclusive,
-                    upperExclusive = upperExclusive,
-                ),
-            )
-            consider(
-                rebalanceFromUpperMajorEdgeOrNull(
-                    count = count,
-                    lowerExclusive = lowerExclusive,
-                    upperExclusive = upperExclusive,
-                ),
-            )
+            // Fill the rest with the balanced fallback to avoid recursively exploring major edges.
+            consider(rebalanceFromLowerMajorEdgeOrNull(count, lowerExclusive, upperExclusive))
+            consider(rebalanceFromUpperMajorEdgeOrNull(count, lowerExclusive, upperExclusive))
         }
     }
 }
@@ -63,29 +35,13 @@ private fun FractionalIndexGeneratorCore.rebalanceFromLowerMajorEdgeOrNull(
     lowerExclusive: FractionalIndex,
     upperExclusive: FractionalIndex,
 ): List<FractionalIndex>? {
-    if (count == 0) {
-        return emptyList()
-    }
-
     val first = after(lowerExclusive)
-    if (first >= upperExclusive) {
-        return null
-    }
+    if (first >= upperExclusive) return null
 
-    val generated = ArrayList<FractionalIndex>(count)
-    generated.add(first)
-    if (count > 1) {
-        // Use balanced fallback instead of rebalanceWithinExclusiveBounds to avoid
-        // recursive optimization explosion when the sub-range is still a major gap.
-        generated.addAll(
-            buildBalancedFallbackRebalance(
-                count = count - 1,
-                lowerExclusive = first,
-                upperExclusive = upperExclusive,
-            ),
-        )
+    return ArrayList<FractionalIndex>(count).apply {
+        add(first)
+        addAll(buildBalancedFallbackRebalance(count - 1, first, upperExclusive))
     }
-    return generated
 }
 
 private fun FractionalIndexGeneratorCore.rebalanceFromUpperMajorEdgeOrNull(
@@ -93,29 +49,13 @@ private fun FractionalIndexGeneratorCore.rebalanceFromUpperMajorEdgeOrNull(
     lowerExclusive: FractionalIndex,
     upperExclusive: FractionalIndex,
 ): List<FractionalIndex>? {
-    if (count == 0) {
-        return emptyList()
-    }
-
     val last = before(upperExclusive)
-    if (last <= lowerExclusive) {
-        return null
-    }
+    if (last <= lowerExclusive) return null
 
-    val generated = ArrayList<FractionalIndex>(count)
-    if (count > 1) {
-        // Use balanced fallback instead of rebalanceWithinExclusiveBounds to avoid
-        // recursive optimization explosion when the sub-range is still a major gap.
-        generated.addAll(
-            buildBalancedFallbackRebalance(
-                count = count - 1,
-                lowerExclusive = lowerExclusive,
-                upperExclusive = last,
-            ),
-        )
+    return ArrayList<FractionalIndex>(count).apply {
+        addAll(buildBalancedFallbackRebalance(count - 1, lowerExclusive, last))
+        add(last)
     }
-    generated.add(last)
-    return generated
 }
 
 private fun FractionalIndexGeneratorCore.buildEvenlySpacedMajorRebalance(
@@ -159,14 +99,12 @@ private fun FractionalIndexGeneratorCore.rebalanceAroundZeroMajorPivotOrNull(
     val leftAvailable = (-lowerExclusive.major).toULong() - 1uL
     val rightAvailable = upperExclusive.major.toULong() - 1uL
     return chooseBestFixedPivotCandidateOrNull(
+        count = count,
         lowerExclusive = lowerExclusive,
         pivot = pivot,
         upperExclusive = upperExclusive,
-        requests = buildCapacityBasedFixedPivotCandidateRequests(
-            count = count,
-            leftAvailable = leftAvailable,
-            rightAvailable = rightAvailable,
-        ),
+        leftAvailable = leftAvailable,
+        rightAvailable = rightAvailable,
         depth = depth,
     )
 }
