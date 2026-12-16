@@ -29,12 +29,6 @@ dependencyLocking {
     lockMode.set(LockMode.STRICT)
 }
 
-// Kotlin creates this metadata lookup only on macOS. It references this project itself,
-// so locking it would add a host-specific empty entry without pinning any module.
-configurations.named { it == "swiftPMDependenciesForLockFilesMetadataClasspath" }.configureEach {
-    resolutionStrategy.deactivateDependencyLocking()
-}
-
 kotlin {
     @OptIn(ExperimentalAbiValidation::class)
     abiValidation()

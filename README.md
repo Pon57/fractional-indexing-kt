@@ -137,13 +137,15 @@ This library follows [Semantic Versioning](https://semver.org/).
 
 ## Gradle dependency locking
 
-The library and example use strict dependency locking. To refresh both projects, run this command with Android SDK 36 installed and review the changes to the three `*.lockfile` files.
+The library and example use strict dependency locking. To refresh both projects, keep the committed locks in place and run this command with Android SDK 36 installed.
 
 ```shell
 ./gradlew :library:dependencies :example:dependencies :library:testAndroidHostTest --write-locks --no-configuration-cache
 ```
 
-The dependency reports cover the multiplatform configurations. The Android host test also resolves `androidApis`, which needs an entry in the lock state even when it has no external dependencies.
+The Android host test resolves `androidApis`, which the dependency reports alone can miss.
+Use macOS to recreate the locks from scratch because Kotlin registers an additional SwiftPM configuration there.
+CI checks fresh generation on macOS and an in-place update on Linux. Review and commit all changed `*.lockfile` files.
 
 ## Kotlin/JS and Wasm dependencies
 
