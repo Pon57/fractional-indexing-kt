@@ -17,6 +17,9 @@ internal fun assertStrictlySorted(keys: List<FractionalIndex>) {
     }
 }
 
+internal fun List<FractionalIndex>.nextInsertionLengths(): List<Int> =
+    zipWithNext { left, right -> FractionalIndexGenerator.between(left, right).getOrThrow().encodedLength }
+
 internal fun generateRightEndpointBiasedSequence(
     count: Int,
     lowerEndpoint: FractionalIndex,
@@ -113,20 +116,12 @@ internal fun assertRebalanceParity(
     lowerEndpoint: FractionalIndex?,
     upperEndpoint: FractionalIndex?,
 ) {
-    val safe = FractionalIndexGenerator.rebalance(
-        count = count,
-        lowerEndpoint = lowerEndpoint,
-        upperEndpoint = upperEndpoint,
-    ).getOrThrow()
-    val throwing = FractionalIndexGenerator.rebalanceOrThrow(
-        count = count,
-        lowerEndpoint = lowerEndpoint,
-        upperEndpoint = upperEndpoint,
-    )
-    assertEquals(safe, throwing)
+    val safe = FractionalIndexGenerator.rebalance(count, lowerEndpoint, upperEndpoint).getOrThrow()
+    val throwing = FractionalIndexGenerator.rebalanceOrThrow(count, lowerEndpoint, upperEndpoint)
+    assertEquals(safe, throwing, "count=$count lower=$lowerEndpoint upper=$upperEndpoint")
 }
 
-internal fun assertAverageImprovement(
+internal fun assertProfileImprovement(
     baseline: RebalanceLengthStats,
     candidate: RebalanceLengthStats,
     scenario: String,
@@ -136,8 +131,18 @@ internal fun assertAverageImprovement(
         "Expected $scenario to not worsen average key length. baseline=$baseline candidate=$candidate",
     )
     val improvementRatio = (baseline.avg - candidate.avg) / baseline.avg
+    val minimumPercent = (MIN_AVERAGE_IMPROVEMENT_RATIO * 100).toInt()
     assertTrue(
         improvementRatio >= MIN_AVERAGE_IMPROVEMENT_RATIO,
-        "Expected $scenario to improve average key length by at least ${(MIN_AVERAGE_IMPROVEMENT_RATIO * 100).toInt()}%. baseline=$baseline candidate=$candidate improvementRatio=$improvementRatio",
+        "Expected $scenario to improve average key length by at least $minimumPercent%. " +
+            "baseline=$baseline candidate=$candidate improvementRatio=$improvementRatio",
+    )
+    assertTrue(
+        candidate.p95 <= baseline.p95,
+        "Expected $scenario to not worsen p95 key length. baseline=$baseline candidate=$candidate",
+    )
+    assertTrue(
+        candidate.max <= baseline.max,
+        "Expected $scenario to not worsen max key length. baseline=$baseline candidate=$candidate",
     )
 }

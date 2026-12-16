@@ -54,31 +54,17 @@ class FractionalIndexGeneratorRebalanceContractTest {
         }
     }
 
-    private data class ParityCase(
-        val count: Int,
-        val lowerEndpoint: FractionalIndex?,
-        val upperEndpoint: FractionalIndex?,
-    )
-
     @Test
     fun rebalance_andRebalanceOrThrow_withValidInputs_returnSameSequence() {
         val lower = FractionalIndex.default().before()
         val upper = FractionalIndex.default().after()
 
-        for (case in listOf(
-            ParityCase(16, lower, upper),
-            ParityCase(16, lower, null),
-            ParityCase(16, null, upper),
-            ParityCase(16, null, null),
-            ParityCase(1, lower, lower),
-            ParityCase(0, lower, upper),
-        )) {
-            assertRebalanceParity(
-                count = case.count,
-                lowerEndpoint = case.lowerEndpoint,
-                upperEndpoint = case.upperEndpoint,
-            )
-        }
+        assertRebalanceParity(16, lower, upper)
+        assertRebalanceParity(16, lower, null)
+        assertRebalanceParity(16, null, upper)
+        assertRebalanceParity(16, null, null)
+        assertRebalanceParity(1, lower, lower)
+        assertRebalanceParity(0, lower, upper)
     }
 
     @Test
