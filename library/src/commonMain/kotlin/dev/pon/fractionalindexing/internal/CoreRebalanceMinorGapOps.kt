@@ -13,71 +13,42 @@ internal fun FractionalIndexGeneratorCore.rebalanceAcrossMinorGapOrNull(
         upperExclusive = upperExclusive,
     ) ?: return null
 
-    val evenlySpaced = if ((gap.rightByte - gap.leftByte - 1) >= count) {
-        buildEvenlySpacedMinorGapRebalance(
-            count = count,
-            major = gap.major,
-            prefix = gap.leftMinor,
-            prefixLength = gap.prefixLength,
-            leftByte = gap.leftByte,
-            rightByte = gap.rightByte,
-        )
-    } else {
-        null
-    }
-    val candidates = newRebalanceCandidateAccumulator(
-        lowerExclusive = lowerExclusive,
-        upperExclusive = upperExclusive,
-    ).apply {
-        consider(evenlySpaced)
+    return bestRebalanceCandidateOrNull(lowerExclusive, upperExclusive) {
         consider(
-            rebalanceAroundTerminatorMinorPivotOrNull(
+            buildEvenlySpacedMinorGapOrNull(
                 count = count,
-                lowerExclusive = lowerExclusive,
-                upperExclusive = upperExclusive,
-                gap = gap,
-                depth = depth,
+                major = gap.major,
+                prefix = gap.leftMinor,
+                prefixLength = gap.prefixLength,
+                leftByte = gap.leftByte,
+                rightByte = gap.rightByte,
             ),
         )
+        consider(rebalanceAroundTerminatorMinorPivotOrNull(count, lowerExclusive, upperExclusive, gap, depth))
+        if (bestOrNull() != null && count <= RebalanceThresholds.MINOR_GAP_BALANCED_CANDIDATE) {
+            consider(buildBalancedFallbackRebalance(count, lowerExclusive, upperExclusive))
+        }
     }
-    if (candidates.bestOrNull() == null || count > RebalanceThresholds.MINOR_GAP_BALANCED_CANDIDATE) {
-        return candidates.bestOrNull()
-    }
-    return candidates.consider(
-        buildBalancedFallbackRebalance(
-            count = count,
-            lowerExclusive = lowerExclusive,
-            upperExclusive = upperExclusive,
-        ),
-    ).bestOrThrow()
 }
 
-internal fun FractionalIndexGeneratorCore.buildEvenlySpacedMinorGapRebalance(
+internal fun buildEvenlySpacedMinorGapOrNull(
     count: Int,
     major: Long,
     prefix: UByteArray,
     prefixLength: Int,
     leftByte: Int,
     rightByte: Int,
-): List<FractionalIndex> {
+): List<FractionalIndex>? {
+    val byteGap = rightByte - leftByte
+    if (byteGap - 1 < count) return null
+
     val generated = ArrayList<FractionalIndex>(count)
     val divisor = count + 1
-    val byteGap = rightByte - leftByte
-
-    repeat(count) { offset ->
-        val pivotByte = (leftByte + ((byteGap * (offset + 1)) / divisor)).toUByte()
-        generated.add(
-            fractionalIndexFromOwnedMinor(
-                major = major,
-                minor = buildMinorAtPivot(
-                    prefix = prefix,
-                    prefixLength = prefixLength,
-                    pivotByte = pivotByte,
-                ),
-            ),
-        )
+    for (step in 1..count) {
+        val pivotByte = (leftByte + (byteGap * step) / divisor).toUByte()
+        val minor = buildMinorAtPivot(prefix, prefixLength, pivotByte)
+        generated.add(fractionalIndexFromOwnedMinor(major, minor))
     }
-
     return generated
 }
 
@@ -108,31 +79,17 @@ private fun FractionalIndexGeneratorCore.rebalanceAroundTerminatorMinorPivotOrNu
     )
     val exhaustive = count <= RebalanceThresholds.TERMINATOR_PIVOT_SPLIT_CANDIDATE
     val bestFixedPivot = chooseBestFixedPivotCandidateOrNull(
+        count = count,
         lowerExclusive = lowerExclusive,
         pivot = pivot,
         upperExclusive = upperExclusive,
-        requests = buildCapacityBasedFixedPivotCandidateRequests(
-            count = count,
-            leftAvailable = leftAvailable,
-            rightAvailable = effectiveRightAvailable,
-            exhaustive = exhaustive,
-        ),
+        leftAvailable = leftAvailable,
+        rightAvailable = effectiveRightAvailable,
         depth = depth,
+        exhaustive = exhaustive,
     )
     if (!exhaustive) {
         return bestFixedPivot
     }
-    return bestRebalanceCandidateOrThrow(
-        lowerExclusive = lowerExclusive,
-        upperExclusive = upperExclusive,
-    ) {
-        consider(bestFixedPivot)
-        consider(
-            buildBalancedFallbackRebalance(
-                count = count,
-                lowerExclusive = lowerExclusive,
-                upperExclusive = upperExclusive,
-            ),
-        )
-    }
+    return bestWithBalancedFallback(count, lowerExclusive, upperExclusive, bestFixedPivot)
 }

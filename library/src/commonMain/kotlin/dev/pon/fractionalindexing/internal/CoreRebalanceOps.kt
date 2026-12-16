@@ -105,7 +105,7 @@ private class FallbackRebalancePlanAccumulator(
             immediateBetweenLengthCache = immediateBetweenLengthCache,
         )
         val currentBestScore = bestScore
-        if (currentBestScore == null || compareRebalanceProfileScores(currentBestScore, score) > 0) {
+        if (currentBestScore == null || score < currentBestScore) {
             bestPlan = plan
             bestScore = score
         }
@@ -203,94 +203,39 @@ internal fun FractionalIndexGeneratorCore.rebalanceWithinExclusiveBounds(
     upperExclusive: FractionalIndex,
     depth: Int = 0,
 ): List<FractionalIndex> {
-    if (count == 0) {
-        return emptyList()
-    }
+    if (count == 0) return emptyList()
 
-    if (depth < MAX_REBALANCE_OPTIMIZATION_DEPTH) {
-        val optimized = rebalanceWithinExclusiveBoundsOptimizedOrNull(
-            count = count,
-            lowerExclusive = lowerExclusive,
-            upperExclusive = upperExclusive,
-            depth = depth,
-        )
-        if (optimized != null) {
-            if (count > RebalanceThresholds.OPTIMIZED_VS_BALANCED_FALLBACK) {
-                return optimized
-            }
-            return bestRebalanceCandidateOrThrow(
-                lowerExclusive = lowerExclusive,
-                upperExclusive = upperExclusive,
-            ) {
-                consider(optimized)
-                consider(
-                    buildBalancedFallbackRebalance(
-                        count = count,
-                        lowerExclusive = lowerExclusive,
-                        upperExclusive = upperExclusive,
-                    ),
-                )
-            }
-        }
-    }
+    val optimized = optimizedRebalanceOrNull(count, lowerExclusive, upperExclusive, depth)
+        ?: return buildBalancedFallbackRebalance(count, lowerExclusive, upperExclusive)
+    if (count > RebalanceThresholds.OPTIMIZED_VS_BALANCED_FALLBACK) return optimized
 
-    return buildBalancedFallbackRebalance(
-        count = count,
-        lowerExclusive = lowerExclusive,
-        upperExclusive = upperExclusive,
-    )
+    return bestWithBalancedFallback(count, lowerExclusive, upperExclusive, optimized)
 }
 
-// Optimization pipeline: strategies are tried in order from broadest to narrowest scope.
-// Each returns null when its preconditions are not met, falling through to the next.
-//
-// 1. Major gap        — different majors; can distribute keys across whole major slots
-// 2. Single byte pivot — same major, adjacent byte gap; direct balanced split
-// 3. Compact frontier  — zero-major only (count ≤ RebalanceThresholds.ZERO_MAJOR_COMPACT_FRONTIER_CANDIDATE); greedily consumes short compact
-//                        keys before minor gap, which cannot see these cross-length slots
-// 4. Minor gap         — same major, same length; evenly spaced or terminator pivot split
-// 5. Length boundary    — same major, different minor lengths; fills the boundary gap
-private fun FractionalIndexGeneratorCore.rebalanceWithinExclusiveBoundsOptimizedOrNull(
+private fun FractionalIndexGeneratorCore.optimizedRebalanceOrNull(
     count: Int,
     lowerExclusive: FractionalIndex,
     upperExclusive: FractionalIndex,
     depth: Int,
 ): List<FractionalIndex>? {
-    rebalanceAcrossMajorGapOrNull(
-        count = count,
-        lowerExclusive = lowerExclusive,
-        upperExclusive = upperExclusive,
-        depth = depth,
-    )?.let { return it }
+    if (depth >= MAX_REBALANCE_OPTIMIZATION_DEPTH) return null
 
-    rebalanceAroundSingleBytePivotOrNull(
-        count = count,
-        lowerExclusive = lowerExclusive,
-        upperExclusive = upperExclusive,
-        depth = depth,
-    )?.let { return it }
+    // First applicable strategy wins. Compact keys can span lengths the minor gap cannot see.
+    return rebalanceAcrossMajorGapOrNull(count, lowerExclusive, upperExclusive, depth)
+        ?: rebalanceAroundSingleBytePivotOrNull(count, lowerExclusive, upperExclusive, depth)
+        ?: rebalanceAroundZeroMajorCompactFrontierOrNull(count, lowerExclusive, upperExclusive)
+        ?: rebalanceAcrossMinorGapOrNull(count, lowerExclusive, upperExclusive, depth)
+        ?: rebalanceAcrossLengthBoundaryOrNull(count, lowerExclusive, upperExclusive, depth)
+}
 
-    rebalanceAroundZeroMajorCompactFrontierOrNull(
-        count = count,
-        lowerExclusive = lowerExclusive,
-        upperExclusive = upperExclusive,
-    )?.let { return it }
-
-    rebalanceAcrossMinorGapOrNull(
-        count = count,
-        lowerExclusive = lowerExclusive,
-        upperExclusive = upperExclusive,
-        depth = depth,
-    )?.let { return it }
-
-    rebalanceAcrossLengthBoundaryOrNull(
-        count = count,
-        lowerExclusive = lowerExclusive,
-        upperExclusive = upperExclusive,
-        depth = depth,
-    )?.let { return it }
-
-    return null
+internal fun FractionalIndexGeneratorCore.bestWithBalancedFallback(
+    count: Int,
+    lowerExclusive: FractionalIndex,
+    upperExclusive: FractionalIndex,
+    candidate: List<FractionalIndex>?,
+): List<FractionalIndex> = bestRebalanceCandidateOrThrow(lowerExclusive, upperExclusive) {
+    consider(candidate)
+    consider(buildBalancedFallbackRebalance(count, lowerExclusive, upperExclusive))
 }
 
 internal fun FractionalIndexGeneratorCore.buildBalancedFallbackRebalance(
@@ -334,43 +279,17 @@ internal fun FractionalIndexGeneratorCore.buildBalancedFallbackRebalance(
             )
         }
 
-        val leftCount = remaining / 2
-        if ((remaining % 2) != 0) {
-            return@getOrPut buildCandidate(
-                leftCount = leftCount,
-                includeCenter = true,
-                immediateBetweenLengthCache = null,
-            )
+        val half = remaining / 2
+        if (remaining % 2 != 0) {
+            return@getOrPut buildCandidate(half, includeCenter = true, immediateBetweenLengthCache = null)
         }
 
-        val immediateBetweenLengthCache = HashMap<RebalanceGapKey, Int>()
-        val candidates = FallbackRebalancePlanAccumulator(
-            core = this,
-            lowerExclusive = lower,
-            upperExclusive = upper,
-            immediateBetweenLengthCache = immediateBetweenLengthCache,
-        )
-        candidates.consider(
-            buildCandidate(
-                leftCount = leftCount,
-                includeCenter = false,
-                immediateBetweenLengthCache = immediateBetweenLengthCache,
-            ),
-        )
-        candidates.consider(
-            buildCandidate(
-                leftCount = leftCount,
-                includeCenter = true,
-                immediateBetweenLengthCache = immediateBetweenLengthCache,
-            ),
-        )
-        candidates.consider(
-            buildCandidate(
-                leftCount = leftCount - 1,
-                includeCenter = true,
-                immediateBetweenLengthCache = immediateBetweenLengthCache,
-            ),
-        )
+        // For even counts, try an equal split first, then put the center on either side.
+        val gapLengths = HashMap<RebalanceGapKey, Int>()
+        val candidates = FallbackRebalancePlanAccumulator(this, lower, upper, gapLengths)
+        candidates.consider(buildCandidate(half, includeCenter = false, gapLengths))
+        candidates.consider(buildCandidate(half, includeCenter = true, gapLengths))
+        candidates.consider(buildCandidate(half - 1, includeCenter = true, gapLengths))
         candidates.bestOrThrow()
     }
 

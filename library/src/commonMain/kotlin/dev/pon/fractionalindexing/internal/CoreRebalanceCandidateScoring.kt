@@ -7,7 +7,14 @@ internal data class RebalanceProfileScore(
     val totalLength: Long,
     val nextMaxLength: Int,
     val nextTotalLength: Long,
-)
+) : Comparable<RebalanceProfileScore> {
+    override fun compareTo(other: RebalanceProfileScore): Int {
+        if (maxLength != other.maxLength) return maxLength.compareTo(other.maxLength)
+        if (totalLength != other.totalLength) return totalLength.compareTo(other.totalLength)
+        if (nextMaxLength != other.nextMaxLength) return nextMaxLength.compareTo(other.nextMaxLength)
+        return nextTotalLength.compareTo(other.nextTotalLength)
+    }
+}
 
 internal data class RebalanceGapKey(
     val lowerBound: FractionalIndex,
@@ -23,23 +30,15 @@ internal class RebalanceCandidateAccumulator(
     private var best: List<FractionalIndex>? = null
     private var bestScore: RebalanceProfileScore? = null
 
-    fun consider(candidate: List<FractionalIndex>?): RebalanceCandidateAccumulator {
-        if (candidate == null) {
-            return this
-        }
+    fun consider(candidate: List<FractionalIndex>?) {
+        if (candidate == null) return
 
-        val currentBestScore = bestScore
-        if (currentBestScore == null) {
+        val candidateScore = score(candidate)
+        val currentBest = bestScore
+        if (currentBest == null || candidateScore < currentBest) {
             best = candidate
-            bestScore = score(candidate)
-        } else {
-            val candidateScore = score(candidate)
-            if (compareRebalanceProfileScores(currentBestScore, candidateScore) > 0) {
-                best = candidate
-                bestScore = candidateScore
-            }
+            bestScore = candidateScore
         }
-        return this
     }
 
     fun bestOrNull(): List<FractionalIndex>? = best
@@ -55,9 +54,6 @@ internal class RebalanceCandidateAccumulator(
             immediateBetweenLengthCache = immediateBetweenLengthCache,
         )
 }
-
-internal fun encodedLength(index: FractionalIndex): Int =
-    index.encodedLength
 
 internal fun FractionalIndexGeneratorCore.newRebalanceCandidateAccumulator(
     lowerExclusive: FractionalIndex,
@@ -95,7 +91,7 @@ internal fun FractionalIndexGeneratorCore.scoreRebalanceProfile(
     var maxLength = 0
     var totalLength = 0L
     generated.forEach { index ->
-        val length = encodedLength(index)
+        val length = index.encodedLength
         maxLength = maxOf(maxLength, length)
         totalLength += length.toLong()
     }
@@ -127,16 +123,6 @@ internal fun FractionalIndexGeneratorCore.scoreRebalanceProfile(
         nextMaxLength = nextMaxLength,
         nextTotalLength = nextTotalLength,
     )
-}
-
-internal fun compareRebalanceProfileScores(
-    primary: RebalanceProfileScore,
-    alternative: RebalanceProfileScore,
-): Int {
-    primary.maxLength.compareTo(alternative.maxLength).let { if (it != 0) return it }
-    primary.totalLength.compareTo(alternative.totalLength).let { if (it != 0) return it }
-    primary.nextMaxLength.compareTo(alternative.nextMaxLength).let { if (it != 0) return it }
-    return primary.nextTotalLength.compareTo(alternative.nextTotalLength)
 }
 
 internal fun FractionalIndexGeneratorCore.immediateBetweenLength(

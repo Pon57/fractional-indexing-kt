@@ -35,31 +35,17 @@ internal fun FractionalIndexGeneratorCore.rebalanceAroundSingleBytePivotOrNull(
         ),
     )
     val remaining = count - 1
-    val recursive = checkNotNull(
-        value = chooseBestFixedPivotCandidateOrNull(
-            lowerExclusive = lowerExclusive,
-            pivot = pivot,
-            upperExclusive = upperExclusive,
-            requests = listOf(
-                FixedPivotCandidateRequest(
-                    distributedCount = remaining,
-                    leftCounts = linkedSetOf(
-                        remaining / 2,
-                        (remaining + 1) / 2,
-                        (remaining / 2) - 1,
-                        0,
-                        remaining,
-                    ).filter { it >= 0 },
-                    includePivot = true,
-                ),
-            ),
-            depth = depth,
-        ),
-    ) { "single-byte pivot recursive candidate must exist within gap" }
-    return bestRebalanceCandidateOrThrow(
+    val half = remaining / 2
+    val recursive = buildShortestFixedPivotCandidate(
+        distributedCount = remaining,
+        leftCounts = linkedSetOf(half, (remaining + 1) / 2, half - 1, 0, remaining).filter { it >= 0 },
+        includePivot = true,
         lowerExclusive = lowerExclusive,
+        pivot = pivot,
         upperExclusive = upperExclusive,
-    ) {
+        depth = depth,
+    )
+    return bestRebalanceCandidateOrThrow(lowerExclusive, upperExclusive) {
         consider(direct)
         consider(recursive)
     }
