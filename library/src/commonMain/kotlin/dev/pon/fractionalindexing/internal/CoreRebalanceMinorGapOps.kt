@@ -4,92 +4,37 @@ import dev.pon.fractionalindexing.FractionalIndex
 
 internal fun FractionalIndexGeneratorCore.rebalanceAcrossMinorGapOrNull(
     count: Int,
-    lowerExclusive: FractionalIndex,
-    upperExclusive: FractionalIndex,
+    window: RebalanceMinorWindow,
     depth: Int,
-): List<FractionalIndex>? {
-    val gap = analyzeSameMajorGapOrNull(
-        lowerExclusive = lowerExclusive,
-        upperExclusive = upperExclusive,
-    ) ?: return null
-
-    return bestRebalanceCandidateOrNull(lowerExclusive, upperExclusive) {
-        consider(
-            buildEvenlySpacedMinorGapOrNull(
-                count = count,
-                major = gap.major,
-                prefix = gap.leftMinor,
-                prefixLength = gap.prefixLength,
-                leftByte = gap.leftByte,
-                rightByte = gap.rightByte,
-            ),
-        )
-        consider(rebalanceAroundTerminatorMinorPivotOrNull(count, lowerExclusive, upperExclusive, gap, depth))
-        if (bestOrNull() != null && count <= RebalanceThresholds.MINOR_GAP_BALANCED_CANDIDATE) {
-            consider(buildBalancedFallbackRebalance(count, lowerExclusive, upperExclusive))
-        }
+): List<FractionalIndex>? = bestRebalanceCandidateOrNull(window.lower, window.upper) {
+    consider(window.evenlySpacedOrNull(count))
+    consider(rebalanceAroundTerminatorMinorPivotOrNull(count, window, depth))
+    if (bestOrNull() != null && count <= RebalanceThresholds.MINOR_GAP_BALANCED_CANDIDATE) {
+        consider(buildBalancedFallbackRebalance(count, window.lower, window.upper))
     }
-}
-
-internal fun buildEvenlySpacedMinorGapOrNull(
-    count: Int,
-    major: Long,
-    prefix: UByteArray,
-    prefixLength: Int,
-    leftByte: Int,
-    rightByte: Int,
-): List<FractionalIndex>? {
-    val byteGap = rightByte - leftByte
-    if (byteGap - 1 < count) return null
-
-    val generated = ArrayList<FractionalIndex>(count)
-    val divisor = count + 1
-    for (step in 1..count) {
-        val pivotByte = (leftByte + (byteGap * step) / divisor).toUByte()
-        val minor = buildMinorAtPivot(prefix, prefixLength, pivotByte)
-        generated.add(fractionalIndexFromOwnedMinor(major, minor))
-    }
-    return generated
 }
 
 private fun FractionalIndexGeneratorCore.rebalanceAroundTerminatorMinorPivotOrNull(
     count: Int,
-    lowerExclusive: FractionalIndex,
-    upperExclusive: FractionalIndex,
-    gap: RebalanceSameMajorGapWindow,
+    window: RebalanceMinorWindow,
     depth: Int,
 ): List<FractionalIndex>? {
-    if (TERMINATOR_INT !in (gap.leftByte + 1)..<gap.rightByte) {
-        return null
-    }
+    if (TERMINATOR_INT !in (window.leftByte + 1)..<window.rightByte) return null
 
-    val pivot = fractionalIndexFromOwnedMinor(
-        major = gap.major,
-        minor = buildMinorAtPivot(
-            prefix = gap.leftMinor,
-            prefixLength = gap.prefixLength,
-            pivotByte = FractionalIndex.TERMINATOR,
-        ),
-    )
-    val leftAvailable = (TERMINATOR_INT - gap.leftByte - 1).toULong()
-    val rightAvailable = (gap.rightByte - TERMINATOR_INT - 1).toULong()
-    val effectiveRightAvailable = rightAvailable + extraCompactSuccessorCapacityOrZero(
-        pivot = pivot,
-        upperExclusive = upperExclusive,
-    )
+    val pivot = window.keyAt(TERMINATOR_INT)
+    // The compact successor of the default key adds a slot beyond the byte gap.
+    val extra = if (pivot == DEFAULT_INDEX && after(pivot) < window.upper) 1uL else 0uL
     val exhaustive = count <= RebalanceThresholds.TERMINATOR_PIVOT_SPLIT_CANDIDATE
-    val bestFixedPivot = chooseBestFixedPivotCandidateOrNull(
+    val best = chooseBestFixedPivotCandidateOrNull(
         count = count,
-        lowerExclusive = lowerExclusive,
+        lowerExclusive = window.lower,
         pivot = pivot,
-        upperExclusive = upperExclusive,
-        leftAvailable = leftAvailable,
-        rightAvailable = effectiveRightAvailable,
+        upperExclusive = window.upper,
+        leftAvailable = (TERMINATOR_INT - window.leftByte - 1).toULong(),
+        rightAvailable = (window.rightByte - TERMINATOR_INT - 1).toULong() + extra,
         depth = depth,
         exhaustive = exhaustive,
     )
-    if (!exhaustive) {
-        return bestFixedPivot
-    }
-    return bestWithBalancedFallback(count, lowerExclusive, upperExclusive, bestFixedPivot)
+    if (!exhaustive) return best
+    return bestWithBalancedFallback(count, window.lower, window.upper, best)
 }

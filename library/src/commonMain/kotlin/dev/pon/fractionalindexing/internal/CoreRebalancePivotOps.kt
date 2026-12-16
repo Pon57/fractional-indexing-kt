@@ -109,7 +109,7 @@ internal fun FractionalIndexGeneratorCore.buildShortestFixedPivotCandidate(
     }
 }
 
-private fun FractionalIndexGeneratorCore.buildFixedPivotRebalanceCandidate(
+internal fun FractionalIndexGeneratorCore.buildFixedPivotRebalanceCandidate(
     leftCount: Int,
     includePivot: Boolean,
     rightCount: Int,
@@ -130,77 +130,4 @@ private fun FractionalIndexGeneratorCore.buildFixedPivotRebalanceCandidate(
         generated.addAll(rebalanceWithinExclusiveBounds(rightCount, pivot, upperExclusive, depth + 1))
     }
     return generated
-}
-
-internal fun FractionalIndexGeneratorCore.buildSingleBytePivotBalancedRebalance(
-    count: Int,
-    major: Long,
-    pivotIndex: Int,
-    leftMinor: UByteArray,
-    rightMinor: UByteArray,
-    leftByte: Int,
-    rightByte: Int,
-): List<FractionalIndex> {
-    val generated = ArrayList<FractionalIndex>(count)
-    val leftCount = count / 2
-    val includePivot = (count % 2) != 0
-    val rightCount = count / 2
-    val buildIndex: (UByteArray) -> FractionalIndex = { minor ->
-        fractionalIndexFromOwnedMinor(
-            major = major,
-            minor = minor,
-        )
-    }
-
-    for (offset in 1..leftCount) {
-        generated.add(
-            buildIndex(
-                buildPivotMinorWithAfterRank(
-                    prefix = leftMinor,
-                    prefixLength = pivotIndex,
-                    pivotByte = leftByte.toUByte(),
-                    rank = offset,
-                ),
-            ),
-        )
-    }
-
-    if (includePivot) {
-        generated.add(
-            buildIndex(
-                buildMinorAtPivot(
-                    prefix = leftMinor,
-                    prefixLength = pivotIndex,
-                    pivotByte = (leftByte + 1).toUByte(),
-                ),
-            ),
-        )
-    }
-
-    for (offset in rightCount downTo 1) {
-        generated.add(
-            buildIndex(
-                buildPivotMinorWithBeforeRank(
-                    prefix = rightMinor,
-                    prefixLength = pivotIndex,
-                    pivotByte = rightByte.toUByte(),
-                    rank = offset,
-                ),
-            ),
-        )
-    }
-
-    return generated
-}
-
-internal fun FractionalIndexGeneratorCore.extraCompactSuccessorCapacityOrZero(
-    pivot: FractionalIndex,
-    upperExclusive: FractionalIndex,
-): ULong {
-    if (pivot != DEFAULT_INDEX) {
-        return 0uL
-    }
-
-    val compactSuccessor = after(pivot)
-    return if (compactSuccessor < upperExclusive) 1uL else 0uL
 }
