@@ -47,7 +47,7 @@ check(left < mid && mid < right)
 - A Kotlin Multiplatform example module is available at `example/`.
 - Run the drag-and-drop list demo with `./gradlew :example:jvmRun`.
 
-https://github.com/user-attachments/assets/37b3f98f-a8ec-45a9-ac35-c822c50be74f
+https://github.com/user-attachments/assets/a00a0391-5cf1-4a5f-a9e5-fe1e7ed80da6
 
 ## Extension API
 
