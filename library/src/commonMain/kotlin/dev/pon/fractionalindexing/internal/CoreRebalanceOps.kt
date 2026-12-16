@@ -20,7 +20,7 @@ internal fun FractionalIndexGeneratorCore.rebalanceKeys(
         upperEndpoint == null -> rebalanceFrom(count, lowerEndpoint ?: DEFAULT_INDEX)
         lowerEndpoint == null -> rebalanceTo(count, upperEndpoint)
         count == 1 -> listOf(lowerEndpoint)
-        else -> rebalanceWithinEndpoints(count, lowerEndpoint, upperEndpoint)
+        else -> rebalanceRange(count - 2, lowerEndpoint, upperEndpoint, depth = 0, includeEndpoints = true)
     }
 }
 
@@ -68,59 +68,53 @@ private fun FractionalIndexGeneratorCore.rebalanceTo(
     return generated
 }
 
-private fun FractionalIndexGeneratorCore.rebalanceWithinEndpoints(
+// count always describes the interior. Only the outermost call includes the endpoints.
+internal fun FractionalIndexGeneratorCore.rebalanceRange(
     count: Int,
-    lowerEndpoint: FractionalIndex,
-    upperEndpoint: FractionalIndex,
+    lower: FractionalIndex,
+    upper: FractionalIndex,
+    depth: Int,
+    includeEndpoints: Boolean = false,
 ): List<FractionalIndex> {
-    if (count == 2) {
-        return listOf(lowerEndpoint, upperEndpoint)
+    if (count == 0) return if (includeEndpoints) listOf(lower, upper) else emptyList()
+
+    val optimized = when {
+        depth >= MAX_REBALANCE_OPTIMIZATION_DEPTH -> null
+        lower.major != upper.major -> rebalanceAcrossMajorGapOrNull(count, lower, upper, depth)
+        else -> {
+            val window = RebalanceMinorWindow(lower, upper)
+            // When no scoring is needed, write the final list in one pass.
+            if (window.hasSingleBytePivot && count > RebalanceThresholds.SINGLE_BYTE_PIVOT_RECURSIVE_CANDIDATE &&
+                count > RebalanceThresholds.OPTIMIZED_VS_BALANCED_FALLBACK
+            ) {
+                return buildBalancedKeys(count, window, includeEndpoints)
+            }
+            optimizedMinorRebalanceOrNull(count, window, depth)
+        }
     }
 
-    val interior = rebalanceWithinExclusiveBounds(
-        count = count - 2,
-        lowerExclusive = lowerEndpoint,
-        upperExclusive = upperEndpoint,
-    )
-    return ArrayList<FractionalIndex>(count).apply {
-        add(lowerEndpoint)
+    val interior = when {
+        optimized == null -> buildBalancedFallbackRebalance(count, lower, upper)
+        count > RebalanceThresholds.OPTIMIZED_VS_BALANCED_FALLBACK -> optimized
+        else -> bestWithBalancedFallback(count, lower, upper, optimized)
+    }
+    if (!includeEndpoints) return interior
+    return ArrayList<FractionalIndex>(count + 2).apply {
+        add(lower)
         addAll(interior)
-        add(upperEndpoint)
+        add(upper)
     }
 }
 
-internal fun FractionalIndexGeneratorCore.rebalanceWithinExclusiveBounds(
+private fun FractionalIndexGeneratorCore.optimizedMinorRebalanceOrNull(
     count: Int,
-    lowerExclusive: FractionalIndex,
-    upperExclusive: FractionalIndex,
-    depth: Int = 0,
-): List<FractionalIndex> {
-    if (count == 0) return emptyList()
-
-    val optimized = optimizedRebalanceOrNull(count, lowerExclusive, upperExclusive, depth)
-        ?: return buildBalancedFallbackRebalance(count, lowerExclusive, upperExclusive)
-    if (count > RebalanceThresholds.OPTIMIZED_VS_BALANCED_FALLBACK) return optimized
-
-    return bestWithBalancedFallback(count, lowerExclusive, upperExclusive, optimized)
-}
-
-private fun FractionalIndexGeneratorCore.optimizedRebalanceOrNull(
-    count: Int,
-    lowerExclusive: FractionalIndex,
-    upperExclusive: FractionalIndex,
+    window: RebalanceMinorWindow,
     depth: Int,
 ): List<FractionalIndex>? {
-    if (depth >= MAX_REBALANCE_OPTIMIZATION_DEPTH) return null
-
-    if (lowerExclusive.major != upperExclusive.major) {
-        return rebalanceAcrossMajorGapOrNull(count, lowerExclusive, upperExclusive, depth)
-    }
-
-    val window = RebalanceMinorWindow(lowerExclusive, upperExclusive)
     if (window.hasSingleBytePivot) return rebalanceAroundSingleBytePivot(count, window, depth)
 
     // Compact keys can span lengths the minor gap cannot see, so try them first.
-    val compact = rebalanceAroundZeroMajorCompactFrontierOrNull(count, lowerExclusive, upperExclusive)
+    val compact = rebalanceAroundZeroMajorCompactFrontierOrNull(count, window.lower, window.upper)
     if (compact != null) return compact
 
     return if (window.isLengthBoundary) {

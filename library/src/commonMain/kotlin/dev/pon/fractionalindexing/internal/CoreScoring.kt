@@ -3,128 +3,65 @@ package dev.pon.fractionalindexing.internal
 import dev.pon.fractionalindexing.FractionalIndex
 import kotlin.math.abs
 
-internal fun FractionalIndexGeneratorCore.candidateProjectedNextLength(
-    leftMajor: Long,
-    leftMinor: UByteArray,
-    rightMajor: Long,
-    rightMinor: UByteArray,
-    candidateMajor: Long,
-    candidateMinor: UByteArray,
+internal fun FractionalIndex.lengthWithMinor(size: Int): Int = encodedLength - minor.size + size
+
+// A candidate keeps the prefix before pivot and has at most a terminator
+// after it. Apply the same length-boundary and midpoint rules as minimalBetween.
+internal fun FractionalIndexGeneratorCore.projectedLength(
+    anchor: FractionalIndex,
+    candidate: MinorStep,
+    opposite: Int,
+    fromLeft: Boolean,
+    pivot: Int,
 ): Int {
-    val nextLeftLength = estimateMinimalBetweenLength(
-        leftMajor = leftMajor,
-        leftMinor = leftMinor,
-        rightMajor = candidateMajor,
-        rightMinor = candidateMinor,
-    )
-    val nextRightLength = estimateMinimalBetweenLength(
-        leftMajor = candidateMajor,
-        leftMinor = candidateMinor,
-        rightMajor = rightMajor,
-        rightMinor = rightMinor,
-    )
-    return maxOf(nextLeftLength, nextRightLength)
-}
-
-internal fun FractionalIndexGeneratorCore.compareCandidateScores(
-    leftMajor: Long,
-    leftMinor: UByteArray,
-    rightMajor: Long,
-    rightMinor: UByteArray,
-    candidateAMajor: Long,
-    candidateAMinor: UByteArray,
-    candidateBMajor: Long,
-    candidateBMinor: UByteArray,
-): Int {
-    var cmp = candidateProjectedNextLength(
-        leftMajor,
-        leftMinor,
-        rightMajor,
-        rightMinor,
-        candidateAMajor,
-        candidateAMinor,
-    ).compareTo(
-        candidateProjectedNextLength(
-            leftMajor,
-            leftMinor,
-            rightMajor,
-            rightMinor,
-            candidateBMajor,
-            candidateBMinor,
-        ),
-    )
-    if (cmp != 0) return cmp
-    cmp = FractionalIndex.encodedLength(candidateAMajor, candidateAMinor.size)
-        .compareTo(FractionalIndex.encodedLength(candidateBMajor, candidateBMinor.size))
-    if (cmp != 0) return cmp
-    cmp = majorDistancePenalty(candidateAMajor).compareTo(majorDistancePenalty(candidateBMajor))
-    if (cmp != 0) return cmp
-    return boundaryPressure(candidateAMinor).compareTo(boundaryPressure(candidateBMinor))
-}
-
-internal fun FractionalIndexGeneratorCore.estimateMinimalBetweenLength(
-    leftMajor: Long,
-    leftMinor: UByteArray,
-    rightMajor: Long,
-    rightMinor: UByteArray,
-): Int {
-    return when {
-        hasNonAdjacentMajorGap(leftMajor, rightMajor) -> {
-            val midMajor = midpointMajor(leftMajor, rightMajor)
-            FractionalIndex.encodedLength(
-                major = midMajor,
-                minorSize = 1,
-            )
-        }
-
-        leftMajor < rightMajor -> {
-            var minLength = Int.MAX_VALUE
-
-            if (leftMajor != 0L) {
-                minLength = minOf(
-                    minLength,
-                    FractionalIndex.encodedLength(
-                        major = leftMajor,
-                        minorSize = afterMinorSize(leftMinor),
-                    ),
-                )
-            } else {
-                val leftCompactSize = afterMinorCompactSizeOrNegative(leftMinor)
-                if (leftCompactSize >= 0) {
-                    minLength = minOf(minLength, leftCompactSize)
-                }
-            }
-
-            if (rightMajor != 0L) {
-                minLength = minOf(
-                    minLength,
-                    FractionalIndex.encodedLength(
-                        major = rightMajor,
-                        minorSize = beforeMinorSize(rightMinor),
-                    ),
-                )
-            } else {
-                val rightCompactSize = beforeMinorCompactSizeOrNegative(rightMinor)
-                if (rightCompactSize >= 0) {
-                    minLength = minOf(minLength, rightCompactSize)
-                }
-            }
-
-            check(minLength < Int.MAX_VALUE) { INVALID_FORMAT_MESSAGE }
-            minLength
-        }
-
-        else -> {
-            val minorSize = minimalBetweenMinorSize(
-                left = leftMinor,
-                right = rightMinor,
-            )
-            FractionalIndex.encodedLength(
-                major = leftMajor,
-                minorSize = minorSize,
-            )
-        }
+    val source = anchor.minor
+    val tail = pivot + 1
+    // Stepping into the candidate's tail replaces its lone terminator with
+    // one data byte and a terminator. The anchor can have a longer tail.
+    val extended = tail + 2
+    val innerSize = when {
+        candidate.endsAtPivot && !fromLeft -> beforeMinorSize(source, tail)
+        pivot == source.lastIndex -> extended
+        !candidate.endsAtPivot && abs(source[pivot].toInt() - candidate.value) > 1 -> tail + 1
+        fromLeft -> afterMinorSize(source, tail)
+        else -> extended
     }
+    val inner = anchor.lengthWithMinor(innerSize)
+    if (opposite <= inner) return inner
+
+    // The next edge step starts at the same pivot. A carry reaches the terminator.
+    val value = candidate.value
+    val edge = when {
+        value == (if (fromLeft) UBYTE_MAX_INT else 0) -> anchor.lengthWithMinor(extended)
+        fromLeft -> anchor.edgeLength(minimalAfter(value), pivot)
+        else -> anchor.edgeLength(minimalBefore(value), pivot)
+    }
+    return maxOf(inner, minOf(edge, opposite))
+}
+
+internal fun FractionalIndex.edgeLength(step: MinorStep, pivot: Int): Int {
+    if (major != 0L) return lengthWithMinor(step.size(pivot))
+    val length = step.compactSizeOrNegative(pivot)
+    return if (length < 0) Int.MAX_VALUE else length
+}
+
+// All four keys share a major, so its encoded length and distance penalty cancel.
+internal fun FractionalIndexGeneratorCore.compareSameMajorCandidates(
+    left: FractionalIndex,
+    right: FractionalIndex,
+    leftCandidate: UByteArray,
+    rightCandidate: UByteArray,
+): Int {
+    fun projectedSize(candidate: UByteArray) = maxOf(
+        minimalBetweenMinorSize(left.minor, candidate),
+        minimalBetweenMinorSize(candidate, right.minor),
+    )
+
+    val projected = projectedSize(leftCandidate).compareTo(projectedSize(rightCandidate))
+    if (projected != 0) return projected
+    val size = leftCandidate.size.compareTo(rightCandidate.size)
+    if (size != 0) return size
+    return boundaryPressure(leftCandidate).compareTo(boundaryPressure(rightCandidate))
 }
 
 internal fun FractionalIndexGeneratorCore.hasNonAdjacentMajorGap(
@@ -136,19 +73,6 @@ internal fun FractionalIndexGeneratorCore.hasNonAdjacentMajorGap(
     }
     // major minimum is Long.MIN_VALUE + 1, so (rightMajor - 1) is always safe.
     return leftMajor < (rightMajor - 1L)
-}
-
-internal fun FractionalIndexGeneratorCore.midpointMajor(
-    leftMajor: Long,
-    rightMajor: Long,
-): Long {
-    check(leftMajor < rightMajor) { INVALID_BOUNDS_MESSAGE }
-
-    return if ((leftMajor < 0L) == (rightMajor < 0L)) {
-        leftMajor + ((rightMajor - leftMajor) / 2L)
-    } else {
-        (leftMajor + rightMajor) / 2L
-    }
 }
 
 internal fun FractionalIndexGeneratorCore.boundaryPressure(minor: UByteArray): Int {

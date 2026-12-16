@@ -17,7 +17,7 @@ internal fun FractionalIndexGeneratorCore.rebalanceAcrossMajorGapOrNull(
         return null
     }
     if (count == 0) return emptyList()
-    if (count == 1) return listOf(betweenOrThrow(lowerExclusive, upperExclusive))
+    if (count == 1) return listOf(betweenOrdered(lowerExclusive, upperExclusive))
 
     return bestRebalanceCandidateOrThrow(lowerExclusive, upperExclusive) {
         consider(buildEvenlySpacedMajorRebalance(count, lowerExclusive, upperExclusive))
@@ -74,12 +74,7 @@ private fun FractionalIndexGeneratorCore.buildEvenlySpacedMajorRebalance(
         val step = (offset + 1).toULong()
         val delta = (quotient * step) + ((remainder * step) / divisor)
         val major = (lowerUnsignedMajor + delta).toLong()
-        generated.add(
-            FractionalIndex.fromMajorMinor(
-                major = major,
-                minor = DEFAULT_MINOR,
-            ),
-        )
+        generated.add(FractionalIndex.fromMajor(major))
     }
 
     return generated

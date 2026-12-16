@@ -25,14 +25,11 @@ internal fun FractionalIndexGeneratorCore.rebalanceAroundZeroMajorCompactFrontie
     }
     if (generated.isEmpty() || generated.size == count) return null
 
-    // Only the gap just split changes, so reuse lengths across insertion steps.
-    val immediateBetweenLengthCache = HashMap<RebalanceGapKey, Int>()
     while (generated.size < count) {
         val insertion = chooseBestCompactFrontierInsertion(
             lowerExclusive = lowerExclusive,
             upperExclusive = upperExclusive,
             generated = generated,
-            immediateBetweenLengthCache = immediateBetweenLengthCache,
         )
         generated.add(insertion.insertIndex, insertion.candidate)
     }
@@ -61,7 +58,6 @@ private fun FractionalIndexGeneratorCore.chooseBestCompactFrontierInsertion(
     lowerExclusive: FractionalIndex,
     upperExclusive: FractionalIndex,
     generated: List<FractionalIndex>,
-    immediateBetweenLengthCache: MutableMap<RebalanceGapKey, Int>,
 ): CompactFrontierInsertion {
     // Only tied gaps need a full profile. Reuse the winner's score until this insertion step ends.
     fun score(insertion: CompactFrontierInsertion): RebalanceProfileScore =
@@ -69,7 +65,6 @@ private fun FractionalIndexGeneratorCore.chooseBestCompactFrontierInsertion(
             lowerExclusive = lowerExclusive,
             upperExclusive = upperExclusive,
             generated = ListWithInsertion(generated, insertion.insertIndex, insertion.candidate),
-            immediateBetweenLengthCache = immediateBetweenLengthCache,
         ).also { insertion.profileScore = it }
 
     fun isBetter(a: CompactFrontierInsertion, b: CompactFrontierInsertion): Boolean {
@@ -79,15 +74,11 @@ private fun FractionalIndexGeneratorCore.chooseBestCompactFrontierInsertion(
         val profileOrder = score(a).compareTo(score(b))
         if (profileOrder != 0) return profileOrder < 0
 
-        val candidateOrder = compareCandidateScores(
-            leftMajor = lowerExclusive.major,
-            leftMinor = lowerExclusive.minor,
-            rightMajor = upperExclusive.major,
-            rightMinor = upperExclusive.minor,
-            candidateAMajor = a.candidate.major,
-            candidateAMinor = a.candidate.minor,
-            candidateBMajor = b.candidate.major,
-            candidateBMinor = b.candidate.minor,
+        val candidateOrder = compareSameMajorCandidates(
+            lowerExclusive,
+            upperExclusive,
+            a.candidate.minor,
+            b.candidate.minor,
         )
         if (candidateOrder != 0) return candidateOrder < 0
         return a.candidate < b.candidate
@@ -119,7 +110,7 @@ private fun FractionalIndexGeneratorCore.buildCompactFrontierInsertionsForGap(
         }
     }
 
-    addCandidate(betweenOrThrow(lowerBound, upperBound))
+    addCandidate(betweenOrdered(lowerBound, upperBound))
     addCandidate(before(upperBound))
     addCandidate(after(lowerBound))
     return insertions

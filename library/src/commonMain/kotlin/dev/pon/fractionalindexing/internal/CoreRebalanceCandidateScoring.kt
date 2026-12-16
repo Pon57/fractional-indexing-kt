@@ -16,16 +16,7 @@ internal data class RebalanceProfileScore(
     }
 }
 
-internal data class RebalanceGapKey(
-    val lowerBound: FractionalIndex,
-    val upperBound: FractionalIndex,
-)
-
-internal abstract class RebalanceCandidates<T : Any>(
-    protected val lower: FractionalIndex,
-    protected val upper: FractionalIndex,
-) {
-    val gapLengths = HashMap<RebalanceGapKey, Int>()
+internal abstract class RebalanceCandidates<T : Any> {
     private var best: T? = null
     private var bestScore: RebalanceProfileScore? = null
 
@@ -48,11 +39,11 @@ internal abstract class RebalanceCandidates<T : Any>(
 }
 
 internal class RebalanceListCandidates(
-    lower: FractionalIndex,
-    upper: FractionalIndex,
-) : RebalanceCandidates<List<FractionalIndex>>(lower, upper) {
+    private val lower: FractionalIndex,
+    private val upper: FractionalIndex,
+) : RebalanceCandidates<List<FractionalIndex>>() {
     override fun score(candidate: List<FractionalIndex>): RebalanceProfileScore =
-        FractionalIndexGeneratorCore.scoreRebalanceProfile(lower, upper, candidate, gapLengths)
+        FractionalIndexGeneratorCore.scoreRebalanceProfile(lower, upper, candidate)
 }
 
 internal inline fun FractionalIndexGeneratorCore.bestRebalanceCandidateOrThrow(
@@ -73,7 +64,6 @@ internal fun FractionalIndexGeneratorCore.scoreRebalanceProfile(
     lowerExclusive: FractionalIndex,
     upperExclusive: FractionalIndex,
     generated: List<FractionalIndex>,
-    immediateBetweenLengthCache: MutableMap<RebalanceGapKey, Int>,
 ): RebalanceProfileScore {
     var maxLength = 0
     var totalLength = 0L
@@ -84,24 +74,16 @@ internal fun FractionalIndexGeneratorCore.scoreRebalanceProfile(
         maxLength = maxOf(maxLength, index.encodedLength)
         totalLength += index.encodedLength
 
-        val gap = immediateBetweenLength(previous, index, immediateBetweenLengthCache)
+        val gap = lengthBetweenOrdered(previous, index)
         nextMaxLength = maxOf(nextMaxLength, gap)
         nextTotalLength += gap
         previous = index
     }
-    val trailing = immediateBetweenLength(previous, upperExclusive, immediateBetweenLengthCache)
+    val trailing = lengthBetweenOrdered(previous, upperExclusive)
     return RebalanceProfileScore(
         maxLength = maxLength,
         totalLength = totalLength,
         nextMaxLength = maxOf(nextMaxLength, trailing),
         nextTotalLength = nextTotalLength + trailing,
     )
-}
-
-internal fun FractionalIndexGeneratorCore.immediateBetweenLength(
-    lowerBound: FractionalIndex,
-    upperBound: FractionalIndex,
-    immediateBetweenLengthCache: MutableMap<RebalanceGapKey, Int>,
-): Int = immediateBetweenLengthCache.getOrPut(RebalanceGapKey(lowerBound, upperBound)) {
-    betweenOrThrow(lowerBound, upperBound).encodedLength
 }

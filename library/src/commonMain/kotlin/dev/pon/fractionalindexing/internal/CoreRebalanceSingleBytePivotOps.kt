@@ -7,14 +7,7 @@ internal fun FractionalIndexGeneratorCore.rebalanceAroundSingleBytePivot(
     window: RebalanceMinorWindow,
     depth: Int,
 ): List<FractionalIndex> {
-    val direct = buildBalancedKeys(
-        count = count,
-        major = window.lower.major,
-        prefix = window.lower.minor,
-        pivotIndex = window.prefixLength,
-        left = window.leftByte.toUByte(),
-        right = window.rightByte.toUByte(),
-    )
+    val direct = buildBalancedKeys(count, window, includeEndpoints = false)
     if (count > RebalanceThresholds.SINGLE_BYTE_PIVOT_RECURSIVE_CANDIDATE) return direct
 
     return bestRebalanceCandidateOrThrow(window.lower, window.upper) {
@@ -41,28 +34,36 @@ private fun FractionalIndexGeneratorCore.buildRecursiveKeys(
     )
 }
 
-// Pass the shared prefix and pivot bytes directly so the JVM can eliminate
-// the window allocation when this path skips recursive candidates.
-private fun buildBalancedKeys(
+internal fun buildBalancedKeys(
     count: Int,
-    major: Long,
-    prefix: UByteArray,
-    pivotIndex: Int,
-    left: UByte,
-    right: UByte,
+    window: RebalanceMinorWindow,
+    includeEndpoints: Boolean,
 ): List<FractionalIndex> {
-    val generated = ArrayList<FractionalIndex>(count)
+    val major = window.lower.major
+    val prefix = window.lower.minor
+    val pivotIndex = window.prefixLength
+    val left = window.leftByte.toUByte()
+    val right = window.rightByte.toUByte()
+    val generated = ArrayList<FractionalIndex>(if (includeEndpoints) count + 2 else count)
+    if (includeEndpoints) generated.add(window.lower)
     val half = count / 2
-    fun key(minor: UByteArray) = fractionalIndexFromOwnedMinor(major, minor)
+    // These fresh, terminated minors keep the first byte of a compact bound
+    // or use the pivot between the two compact first bytes.
+    fun key(minor: UByteArray) = if (major == 0L) {
+        FractionalIndex.fromCompactMinorUnsafe(minor)
+    } else {
+        FractionalIndex.fromMajorMinor(major, minor)
+    }
 
     for (rank in 1..half) {
-        generated.add(key(buildPivotMinorWithAfterRank(prefix, pivotIndex, left, rank)))
+        generated.add(key(buildRankedMinor(prefix, pivotIndex, left, rank, after = true)))
     }
     if (count % 2 != 0) {
         generated.add(key(buildMinorAtPivot(prefix, pivotIndex, (left + 1u).toUByte())))
     }
     for (rank in half downTo 1) {
-        generated.add(key(buildPivotMinorWithBeforeRank(prefix, pivotIndex, right, rank)))
+        generated.add(key(buildRankedMinor(prefix, pivotIndex, right, rank, after = false)))
     }
+    if (includeEndpoints) generated.add(window.upper)
     return generated
 }

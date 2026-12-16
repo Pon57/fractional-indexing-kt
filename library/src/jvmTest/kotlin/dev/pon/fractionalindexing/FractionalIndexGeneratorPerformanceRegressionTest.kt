@@ -24,6 +24,8 @@ class FractionalIndexGeneratorPerformanceRegressionTest {
         val randomInsertNsPerOp: Double,
         val edgeToInnerMoveNsPerOp: Double,
         val boundedRebalanceNsPerKey: Double,
+        val adjacentMajorsNsPerOp: Double,
+        val singlePivotNsPerKey: Double,
     )
 
     private data class MemoryWorkloadObservation(
@@ -126,7 +128,38 @@ class FractionalIndexGeneratorPerformanceRegressionTest {
             randomInsertNsPerOp = randomInsertNs.toDouble() / INSERT_STEPS.toDouble(),
             edgeToInnerMoveNsPerOp = edgeToInnerMoveNs.toDouble() / MOVE_STEPS.toDouble(),
             boundedRebalanceNsPerKey = rebalanceNs.toDouble() / REBALANCE_COUNT.toDouble(),
+            // Observe these separately after the original five timed workloads.
+            adjacentMajorsNsPerOp = measureAdjacentMajors(),
+            singlePivotNsPerKey = measureSinglePivot(),
         )
+    }
+
+    private fun measureAdjacentMajors(): Double {
+        // runAdjacentBetween stays within major zero. Cross from major 1 to 2
+        // with all possible first minor bytes on each side.
+        val requests = List(256) { i ->
+            GenerationRequest(
+                FractionalIndex.fromMajorMinor(1L, ubyteArrayOf(i.toUByte(), FractionalIndex.TERMINATOR)),
+                FractionalIndex.fromMajorMinor(2L, ubyteArrayOf((77 * i + 13).toUByte(), FractionalIndex.TERMINATOR)),
+            )
+        }
+        val batches = 128
+        fun runBatch() = repeat(batches) { runGenerationRequests(requests) }
+        repeat(6) { runBatch() }
+        return medianNanos(SAMPLE_COUNT) { runBatch() }.toDouble() / (batches * requests.size)
+    }
+
+    private fun measureSinglePivot(): Double {
+        val lower = FractionalIndex.fromHexStringOrThrow("7fa080")
+        val upper = FractionalIndex.fromHexStringOrThrow("7fa280")
+        val count = 260 // Cross both single-byte rank boundaries.
+        val batches = 100
+        fun runBatch() = repeat(batches) {
+            val keys = FractionalIndexGenerator.rebalanceOrThrow(count, lower, upper)
+            blackhole = blackhole xor keys[count / 2].encodedLength.toLong()
+        }
+        repeat(6) { runBatch() }
+        return medianNanos(SAMPLE_COUNT) { runBatch() }.toDouble() / (batches * count)
     }
 
     private fun logProfile(profile: ThroughputProfile) {
@@ -149,6 +182,10 @@ class FractionalIndexGeneratorPerformanceRegressionTest {
                 append(formatDecimal(profile.edgeToInnerMoveNsPerOp))
                 append(" bounded_rebalance_ns_per_key=")
                 append(formatDecimal(profile.boundedRebalanceNsPerKey))
+                append(" adjacent_majors_ns_per_op=")
+                append(formatDecimal(profile.adjacentMajorsNsPerOp))
+                append(" single_pivot_ns_per_key=")
+                append(formatDecimal(profile.singlePivotNsPerKey))
                 append(" adjacent_vs_append=")
                 append(formatDecimal(adjacentVsAppend))
                 append(" random_insert_vs_append=")

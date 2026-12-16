@@ -7,184 +7,107 @@ internal fun FractionalIndexGeneratorCore.betweenAdjacentMajors(
     left: FractionalIndex,
     right: FractionalIndex,
 ): FractionalIndex {
-    val leftMinorCandidate = adjacentCandidate(
-        left = left,
-        right = right,
-        anchor = left,
-        minorStep = ::afterMinor,
-        spliceSpread = ::spliceAfterSpread,
-    )
-    val rightMinorCandidate = adjacentCandidate(
-        left = left,
-        right = right,
-        anchor = right,
-        minorStep = ::beforeMinor,
-        spliceSpread = ::spliceBeforeSpread,
-    )
+    // Both variants on a side change the same byte. Score the changes first
+    // and copy the unchanged prefix only for the selected key.
+    val leftPivot = left.minor.incrementIndex(0)
+    val rightPivot = right.minor.decrementIndex(0)
+    val leftMinimal = minimalAfter(left.minor[leftPivot].toInt())
+    val rightMinimal = minimalBefore(right.minor[rightPivot].toInt())
+    val leftEdge = left.edgeLength(leftMinimal, leftPivot)
+    val rightEdge = right.edgeLength(rightMinimal, rightPivot)
+    check(leftEdge != Int.MAX_VALUE || rightEdge != Int.MAX_VALUE) { INVALID_FORMAT_MESSAGE }
 
-    val leftAvailable = FractionalIndex.isEncodableMinorForMajor(left.major, leftMinorCandidate)
-    val rightAvailable = FractionalIndex.isEncodableMinorForMajor(right.major, rightMinorCandidate)
-
-    check(leftAvailable || rightAvailable) { INVALID_FORMAT_MESSAGE }
-
+    val leftStep = adjacentStep(left, leftPivot, leftMinimal, rightEdge, fromLeft = true)
+    val rightStep = adjacentStep(right, rightPivot, rightMinimal, leftEdge, fromLeft = false)
     val chooseLeft = when {
-        leftAvailable && rightAvailable -> chooseAdjacentSide(
+        leftEdge == Int.MAX_VALUE -> false
+        rightEdge == Int.MAX_VALUE -> true
+        else -> chooseAdjacentSide(
             left = left,
             right = right,
-            leftMinorCandidate = leftMinorCandidate,
-            rightMinorCandidate = rightMinorCandidate,
+            leftStep = leftStep,
+            rightStep = rightStep,
+            leftPivot = leftPivot,
+            rightPivot = rightPivot,
+            leftEdge = leftEdge,
+            rightEdge = rightEdge,
         )
-
-        leftAvailable -> true
-        else -> false
     }
-
     return if (chooseLeft) {
-        fractionalIndexFromOwnedMinor(major = left.major, minor = leftMinorCandidate)
+        fractionalIndexFromOwnedMinor(left.major, leftStep.applyTo(left.minor, leftPivot))
     } else {
-        fractionalIndexFromOwnedMinor(major = right.major, minor = rightMinorCandidate)
+        fractionalIndexFromOwnedMinor(right.major, rightStep.applyTo(right.minor, rightPivot))
     }
 }
 
-internal fun FractionalIndexGeneratorCore.chooseAdjacentSide(
+private fun FractionalIndexGeneratorCore.chooseAdjacentSide(
     left: FractionalIndex,
     right: FractionalIndex,
-    leftMinorCandidate: UByteArray,
-    rightMinorCandidate: UByteArray,
+    leftStep: MinorStep,
+    rightStep: MinorStep,
+    leftPivot: Int,
+    rightPivot: Int,
+    leftEdge: Int,
+    rightEdge: Int,
 ): Boolean {
-    if ((left.major == 0L) != (right.major == 0L)) {
-        val zeroOnLeft = left.major == 0L
-        val zeroMinor = if (zeroOnLeft) left.minor else right.minor
-        val nonZeroMinor = if (zeroOnLeft) right.minor else left.minor
-        val zeroCandidate = if (zeroOnLeft) leftMinorCandidate else rightMinorCandidate
-        val nonZeroCandidate = if (zeroOnLeft) rightMinorCandidate else leftMinorCandidate
+    val leftSize = leftStep.size(leftPivot)
+    val rightSize = rightStep.size(rightPivot)
+    if (left.major == 0L && keepZeroSide(left, right, leftSize, rightSize)) return true
+    if (right.major == 0L && keepZeroSide(right, left, rightSize, leftSize)) return false
 
-        val zeroPressure = abs(zeroMinor.first().toInt() - TERMINATOR_INT)
-        val nonZeroPressure = abs(nonZeroMinor.first().toInt() - TERMINATOR_INT)
-        val isTightGap = zeroPressure >= TIGHT_GAP_PRESSURE_THRESHOLD && nonZeroPressure >= TIGHT_GAP_PRESSURE_THRESHOLD
-        val keepZeroSide =
-            !isTightGap &&
-                zeroCandidate.size <= (nonZeroCandidate.size + 1) &&
-                zeroMinor.size <= (nonZeroMinor.size + 2)
-        if (keepZeroSide) {
-            return zeroOnLeft
-        }
-    }
+    val leftLength = left.lengthWithMinor(leftSize)
+    val rightLength = right.lengthWithMinor(rightSize)
+    if (leftLength != rightLength) return leftLength < rightLength
+    if (left.encodedLength != right.encodedLength) return left.encodedLength < right.encodedLength
+    if (leftSize != rightSize) return leftSize < rightSize
 
-    val leftCandidateLength = FractionalIndex.encodedLength(
-        major = left.major,
-        minorSize = leftMinorCandidate.size,
-    )
-    val rightCandidateLength = FractionalIndex.encodedLength(
-        major = right.major,
-        minorSize = rightMinorCandidate.size,
-    )
-    if (leftCandidateLength != rightCandidateLength) {
-        return leftCandidateLength < rightCandidateLength
-    }
+    val leftPressure = boundaryPressure(left.minor)
+    val rightPressure = boundaryPressure(right.minor)
+    if (leftPressure != rightPressure) return leftPressure < rightPressure
 
-    val leftCurrentLength = left.encodedLength
-    val rightCurrentLength = right.encodedLength
-    if (leftCurrentLength != rightCurrentLength) {
-        return leftCurrentLength < rightCurrentLength
-    }
+    val leftProjected = projectedLength(left, leftStep, rightEdge, fromLeft = true, pivot = leftPivot)
+    val rightProjected = projectedLength(right, rightStep, leftEdge, fromLeft = false, pivot = rightPivot)
+    if (leftProjected != rightProjected) return leftProjected < rightProjected
 
-    val candidateSizeDiff = leftMinorCandidate.size - rightMinorCandidate.size
-    if (candidateSizeDiff != 0) {
-        return candidateSizeDiff < 0
-    }
-
-    val leftPressure = abs(left.minor.first().toInt() - TERMINATOR_INT)
-    val rightPressure = abs(right.minor.first().toInt() - TERMINATOR_INT)
-    if (leftPressure != rightPressure) {
-        return leftPressure < rightPressure
-    }
-
-    return compareCandidateScores(
-        leftMajor = left.major,
-        leftMinor = left.minor,
-        rightMajor = right.major,
-        rightMinor = right.minor,
-        candidateAMajor = left.major,
-        candidateAMinor = leftMinorCandidate,
-        candidateBMajor = right.major,
-        candidateBMinor = rightMinorCandidate,
-    ) <= 0
+    val leftPenalty = majorDistancePenalty(left.major)
+    val rightPenalty = majorDistancePenalty(right.major)
+    if (leftPenalty != rightPenalty) return leftPenalty < rightPenalty
+    return stepPressure(left, leftStep, leftPivot) <= stepPressure(right, rightStep, rightPivot)
 }
 
-internal fun FractionalIndexGeneratorCore.adjacentCandidate(
-    left: FractionalIndex,
-    right: FractionalIndex,
+private fun FractionalIndexGeneratorCore.keepZeroSide(
+    zero: FractionalIndex,
+    other: FractionalIndex,
+    zeroSize: Int,
+    otherSize: Int,
+): Boolean {
+    val tightGap = boundaryPressure(zero.minor) >= TIGHT_GAP_PRESSURE_THRESHOLD &&
+        boundaryPressure(other.minor) >= TIGHT_GAP_PRESSURE_THRESHOLD
+    return !tightGap && zeroSize <= otherSize + 1 && zero.minor.size <= other.minor.size + 2
+}
+
+private fun FractionalIndexGeneratorCore.stepPressure(anchor: FractionalIndex, step: MinorStep, pivot: Int): Int =
+    if (pivot == 0) abs(step.value - TERMINATOR_INT) else boundaryPressure(anchor.minor)
+
+private fun FractionalIndexGeneratorCore.adjacentStep(
     anchor: FractionalIndex,
-    minorStep: (UByteArray) -> UByteArray,
-    spliceSpread: (UByteArray, Int, Int) -> UByteArray,
-): UByteArray {
-    val major = anchor.major
-    val minor = anchor.minor
-    val minimal = minorStep(minor)
-    if (!FractionalIndex.isEncodableMinorForMajor(major, minimal)) {
-        return minimal
+    pivot: Int,
+    minimal: MinorStep,
+    opposite: Int,
+    fromLeft: Boolean,
+): MinorStep {
+    val current = anchor.minor[pivot].toInt()
+    val spread = if (fromLeft) spreadAfter(current) else spreadBefore(current)
+    if (anchor.major == 0L && spread.compactSizeOrNegative(pivot) < 0) return minimal
+
+    val minimalProjected = projectedLength(anchor, minimal, opposite, fromLeft, pivot)
+    val spreadProjected = projectedLength(anchor, spread, opposite, fromLeft, pivot)
+    if (spreadProjected != minimalProjected) {
+        return if (spreadProjected < minimalProjected) spread else minimal
     }
 
-    val spread = spliceSpread(minor, 0, 0)
-    if (!FractionalIndex.isEncodableMinorForMajor(major, spread)) {
-        return minimal
-    }
-
-    return selectAdjacentMinorVariant(
-        left = left,
-        right = right,
-        candidateMajor = major,
-        minimal = minimal,
-        spread = spread,
-    )
-}
-
-internal fun FractionalIndexGeneratorCore.selectAdjacentMinorVariant(
-    left: FractionalIndex,
-    right: FractionalIndex,
-    candidateMajor: Long,
-    minimal: UByteArray,
-    spread: UByteArray,
-): UByteArray {
-    val minimalProjected = candidateProjectedNextLength(
-        leftMajor = left.major,
-        leftMinor = left.minor,
-        rightMajor = right.major,
-        rightMinor = right.minor,
-        candidateMajor = candidateMajor,
-        candidateMinor = minimal,
-    )
-    val spreadProjected = candidateProjectedNextLength(
-        leftMajor = left.major,
-        leftMinor = left.minor,
-        rightMajor = right.major,
-        rightMinor = right.minor,
-        candidateMajor = candidateMajor,
-        candidateMinor = spread,
-    )
-
-    if (spreadProjected < minimalProjected) {
-        return spread
-    }
-    if (spreadProjected > minimalProjected) {
-        return minimal
-    }
-
-    val minimalCurrentLength = FractionalIndex.encodedLength(candidateMajor, minimal.size)
-    val spreadCurrentLength = FractionalIndex.encodedLength(candidateMajor, spread.size)
-    if (spreadCurrentLength < minimalCurrentLength) {
-        return spread
-    }
-    if (spreadCurrentLength > minimalCurrentLength) {
-        return minimal
-    }
-
-    val pressureGain = boundaryPressure(spread) - boundaryPressure(minimal)
-    return when {
-        spread.size < minimal.size -> spread
-        spread.size > minimal.size -> minimal
-        pressureGain >= SPREAD_PRESSURE_GAIN_THRESHOLD -> spread
-        else -> minimal
-    }
+    // Spread always adds a terminator. Equal-size steps with an unchanged first byte tie.
+    if (minimal.endsAtPivot || pivot != 0) return minimal
+    val gain = abs(spread.value - TERMINATOR_INT) - abs(minimal.value - TERMINATOR_INT)
+    return if (gain >= SPREAD_PRESSURE_GAIN_THRESHOLD) spread else minimal
 }

@@ -5,6 +5,7 @@ import dev.pon.fractionalindexing.FractionalIndexGenerator
 import io.kotest.property.Arb
 import io.kotest.property.arbitrary.arbitrary
 import io.kotest.property.arbitrary.int
+import kotlin.test.assertEquals
 
 internal object FractionalIndexGeneratorTestFixtures {
     val fractionalIndexArb: Arb<FractionalIndex> = arbitrary(
@@ -60,4 +61,12 @@ internal object FractionalIndexGeneratorTestFixtures {
         }
         return current
     }
+}
+
+internal fun assertBetween(lower: String, upper: String, expected: String) {
+    val left = FractionalIndex.fromHexStringOrThrow(lower)
+    val right = FractionalIndex.fromHexStringOrThrow(upper)
+    val actual = FractionalIndexGenerator.betweenOrThrow(left, right)
+    assertEquals(expected, actual.toHexString(), "between($lower, $upper)")
+    assertEquals(actual, FractionalIndexGenerator.between(right, left).getOrThrow())
 }

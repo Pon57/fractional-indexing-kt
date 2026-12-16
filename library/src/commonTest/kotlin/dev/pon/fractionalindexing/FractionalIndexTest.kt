@@ -331,6 +331,18 @@ class FractionalIndexTest {
     }
 
     @Test
+    fun cachedHashCode_preservesAllBitsIncludingZero() {
+        // The first input has a zero byte-array hash on the JVM.
+        for (hex in listOf("40020019030b011d80", "4180", "80808080808080")) {
+            val key = FractionalIndex.fromHexStringOrThrow(hex)
+            val expected = key.toByteArray().asUByteArray().contentHashCode()
+            assertEquals(expected, key.hashCode())
+            assertEquals(expected, key.hashCode())
+            assertTrue(FractionalIndex.fromHexStringOrThrow(hex) in setOf(key))
+        }
+    }
+
+    @Test
     fun toByteArray_returnsDefensiveCopy() {
         val index = FractionalIndex.fromByteArray(byteArray(0x81, 0x80)).getOrThrow()
         val originalHash = index.hashCode()
@@ -495,6 +507,35 @@ class FractionalIndexTest {
                 index.encodedLength,
                 "encodedLength mismatch for $index",
             )
+        }
+    }
+
+    @Test
+    fun majorEncoding_preservesHeaderWidthsAndComplementsOnlyTheHeader() {
+        val minor = ubyteArrayOf(0u, 0xffu, FractionalIndex.TERMINATOR)
+        val magnitudes = buildList {
+            addAll(listOf(1L, 41L, 42L, 297L, 298L, 4137L, 4138L, Long.MAX_VALUE))
+            for (bits in 16..56 step 8) {
+                add((1L shl bits) - 1)
+                add(1L shl bits)
+            }
+        }
+        for (magnitude in magnitudes) {
+            val positive = FractionalIndex.fromMajorMinor(magnitude, minor).toByteArray()
+            val negative = FractionalIndex.fromMajorMinor(-magnitude, minor).toByteArray()
+            val header = positive.size - minor.size
+            assertEquals(header + minor.size, negative.size)
+            for (i in 0 until header) {
+                assertEquals(positive[i].toInt().inv().toByte(), negative[i], "magnitude=$magnitude byte=$i")
+            }
+            for (major in listOf(magnitude, -magnitude)) {
+                val bytes = if (major > 0) positive else negative
+                val parsed = FractionalIndex.fromByteArrayOrThrow(bytes)
+                assertEquals(major, parsed.major)
+                assertContentEquals(minor, parsed.minor)
+                val root = FractionalIndex.fromMajorMinor(major, ubyteArrayOf(FractionalIndex.TERMINATOR))
+                assertEquals(root, FractionalIndex.fromMajor(major))
+            }
         }
     }
 

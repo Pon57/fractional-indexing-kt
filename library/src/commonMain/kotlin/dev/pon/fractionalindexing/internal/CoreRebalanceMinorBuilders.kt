@@ -28,58 +28,40 @@ internal fun buildMinorAtPivot(
     pivotByte: UByte,
 ): UByteArray {
     val size = prefixLength + if (pivotByte == FractionalIndex.TERMINATOR) 1 else 2
-    return newPivotMinor(prefix, prefixLength, pivotByte, size)
+    return prefix.withTerminatedByte(prefixLength, pivotByte.toInt(), size)
 }
 
-internal fun buildPivotMinorWithAfterRank(
+// Each full stride adds one extreme byte. The final offset is one-based.
+internal fun buildRankedMinor(
     prefix: UByteArray,
     prefixLength: Int,
     pivotByte: UByte,
     rank: Int,
-): UByteArray = buildRankedMinor(prefix, prefixLength, pivotByte, rank, AFTER_RANK_STRIDE, UByte.MAX_VALUE) { offset ->
-    (FractionalIndex.TERMINATOR.toInt() + offset).toUByte()
-}
-
-internal fun buildPivotMinorWithBeforeRank(
-    prefix: UByteArray,
-    prefixLength: Int,
-    pivotByte: UByte,
-    rank: Int,
-): UByteArray = buildRankedMinor(prefix, prefixLength, pivotByte, rank, BEFORE_RANK_STRIDE, UByte.MIN_VALUE) { offset ->
-    (FractionalIndex.TERMINATOR.toInt() - offset).toUByte()
-}
-
-// Each full stride adds one extreme byte. The remaining 1-based offset fits
-// in the final byte before the terminator.
-private inline fun buildRankedMinor(
-    prefix: UByteArray,
-    prefixLength: Int,
-    pivotByte: UByte,
-    rank: Int,
-    stride: Int,
-    extreme: UByte,
-    finalByte: (Int) -> UByte,
+    after: Boolean,
 ): UByteArray {
     check(rank > 0) { "rank must be positive" }
-    val repeats = (rank - 1) / stride
-    val offset = (rank - 1) % stride + 1
+    val stride = if (after) AFTER_RANK_STRIDE else BEFORE_RANK_STRIDE
+    val repeats = if (rank <= stride) 0 else (rank - 1) / stride
+    val offset = rank - repeats * stride
+    val delta = if (after) offset else -offset
+    val suffix = (FractionalIndex.TERMINATOR.toInt() + delta).toUByte()
+    if (repeats == 0) {
+        when (prefixLength) {
+            0 -> return ubyteArrayOf(pivotByte, suffix, FractionalIndex.TERMINATOR)
+            1 -> return ubyteArrayOf(prefix[0], pivotByte, suffix, FractionalIndex.TERMINATOR)
+        }
+    }
     val suffixStart = prefixLength + 1
-    val minor = newPivotMinor(prefix, prefixLength, pivotByte, suffixStart + repeats + 2)
-    // Before-ranks already have their zero padding in the fresh array.
-    if (repeats > 0 && extreme != UByte.MIN_VALUE) minor.fill(extreme, suffixStart, suffixStart + repeats)
-    minor[suffixStart + repeats] = finalByte(offset)
-    return minor
-}
-
-private fun newPivotMinor(
-    prefix: UByteArray,
-    prefixLength: Int,
-    pivotByte: UByte,
-    size: Int,
-): UByteArray {
-    val minor = UByteArray(size)
-    if (prefixLength > 0) prefix.copyInto(minor, endIndex = prefixLength)
+    val last = suffixStart + repeats
+    val minor = UByteArray(last + 2)
+    when {
+        prefixLength == 1 -> minor[0] = prefix[0]
+        prefixLength > 1 -> prefix.copyInto(minor, endIndex = prefixLength)
+    }
     minor[prefixLength] = pivotByte
-    minor[minor.lastIndex] = FractionalIndex.TERMINATOR
+    // Before-ranks already have their zero padding in the fresh array.
+    if (after && repeats > 0) minor.fill(UByte.MAX_VALUE, suffixStart, last)
+    minor[last] = suffix
+    minor[last + 1] = FractionalIndex.TERMINATOR
     return minor
 }

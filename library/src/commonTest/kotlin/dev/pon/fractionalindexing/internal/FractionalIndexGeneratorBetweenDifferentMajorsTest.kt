@@ -7,14 +7,23 @@ import kotlin.test.assertTrue
 
 class FractionalIndexGeneratorBetweenDifferentMajorsTest {
     @Test
-    fun between_adjacentMajors_staysInsideBounds() {
-        val lower = FractionalIndex.default()
-        val upper = FractionalIndexGenerator.after(lower)
+    fun between_adjacentMajors_preservesTheChosenSideAndMinor() {
+        assertBetween("c080", "c180", "c0bf80")
+        assertBetween("c0ffff80", "c1000080", "c0ffff8180")
+        assertBetween("3f80", "8080", "4080")
+        assertBetween("8080", "c080", "bf80")
+        assertBetween("3f80", "4080", "3fbf80")
+        assertBetween("bf80", "c080", "c04080")
+    }
 
-        val mid = FractionalIndexGenerator.between(lower, upper).getOrThrow()
-
-        assertTrue(lower < mid, "mid should be greater than lower")
-        assertTrue(mid < upper, "mid should be smaller than upper")
+    @Test
+    fun between_adjacentMajors_preservesCarryAndMajorWidthBoundaries() {
+        assertBetween("c0ffff0280", "c10000fe80", "c0ffff4180")
+        assertBetween("c0fffffe80", "c100000180", "c0ffffff80")
+        assertBetween("c07f80", "c18180", "c080")
+        // Major headers change length between 41 and 42, and between -42 and -41.
+        assertBetween("e8ff80", "e9000080", "e8ff8180")
+        assertBetween("16ff80", "1780", "174080")
     }
 
     @Test

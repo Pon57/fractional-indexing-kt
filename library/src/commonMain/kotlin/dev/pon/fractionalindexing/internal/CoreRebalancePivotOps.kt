@@ -123,11 +123,11 @@ internal fun FractionalIndexGeneratorCore.buildFixedPivotRebalanceCandidate(
 
     val generated = ArrayList<FractionalIndex>(leftCount + rightCount + if (includePivot) 1 else 0)
     if (leftCount > 0) {
-        generated.addAll(rebalanceWithinExclusiveBounds(leftCount, lowerExclusive, pivot, depth + 1))
+        generated.addAll(rebalanceRange(leftCount, lowerExclusive, pivot, depth + 1))
     }
     if (includePivot) generated.add(pivot)
     if (rightCount > 0) {
-        generated.addAll(rebalanceWithinExclusiveBounds(rightCount, pivot, upperExclusive, depth + 1))
+        generated.addAll(rebalanceRange(rightCount, pivot, upperExclusive, depth + 1))
     }
     return generated
 }
