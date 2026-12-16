@@ -1,0 +1,10 @@
+{
+  "name": "fractional-indexing-library",
+  "version": "2.1.2",
+  "main": "kotlin/fractional-indexing-library.js",
+  "devDependencies": {},
+  "dependencies": {},
+  "peerDependencies": {},
+  "optionalDependencies": {},
+  "bundledDependencies": []
+}

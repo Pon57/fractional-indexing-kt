@@ -1,0 +1,20 @@
+{
+  "name": "fractional-indexing",
+  "version": "unspecified",
+  "private": true,
+  "workspaces": [
+    "packages/fractional-indexing-library",
+    "packages/fractional-indexing-library-test"
+  ],
+  "overrides": {
+    "diff@7": ">=8.0.3 <9.0.0",
+    "serialize-javascript@6": ">=7.1.4 <8.0.0",
+    "glob@10": ">=14.0.6 <15.0.0",
+    "minimatch@9": ">=11.0.8 <12.0.0"
+  },
+  "devDependencies": {},
+  "dependencies": {},
+  "peerDependencies": {},
+  "optionalDependencies": {},
+  "bundledDependencies": []
+}

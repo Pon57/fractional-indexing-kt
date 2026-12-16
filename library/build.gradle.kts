@@ -1,5 +1,7 @@
 import org.gradle.kotlin.dsl.android
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.targets.js.npm.tasks.KotlinPackageJsonTask
+import org.jetbrains.kotlin.gradle.ExperimentalJsTestDsl
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
 
@@ -10,7 +12,13 @@ plugins {
 }
 
 group = "dev.pon"
-version = rootProject.file("VERSION").readText().trim()
+val versionFile = rootProject.file("VERSION")
+version = versionFile.readText().trim()
+
+// A version bump must regenerate the npm workspaces even in a warm checkout.
+tasks.withType<KotlinPackageJsonTask>().configureEach {
+    inputs.file(versionFile)
+}
 
 val runPerformanceTests = providers.gradleProperty("runPerformanceTests")
     .map { it.toBooleanStrict() }
@@ -66,7 +74,12 @@ kotlin {
                 }
             }
         }
-        browser()
+        browser {
+            @OptIn(ExperimentalJsTestDsl::class)
+            test {
+                chromium()
+            }
+        }
     }
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs {

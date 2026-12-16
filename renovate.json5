@@ -13,7 +13,20 @@
     "vulnerabilityAlerts": {
         "minimumReleaseAge": "2 days",
     },
+    "npm": {
+        "minimumReleaseAgePackageManagerSync": true,
+        "lockFileMaintenance": {
+            "enabled": true,
+        },
+    },
     "packageRules": [
+        {
+            "description": "Gradle generates the npm manifests. Only refresh the lockfile.",
+            "matchManagers": ["npm"],
+            "matchFileNames": ["kotlin-js-store/**"],
+            "matchDepTypes": ["*"],
+            "enabled": false,
+        },
         {
             "matchDepNames": [
                 "com.android.kotlin.multiplatform.library",

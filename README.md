@@ -135,6 +135,17 @@ This library follows [Semantic Versioning](https://semver.org/).
 - CI runs `./gradlew :library:checkKotlinAbi --no-configuration-cache` to detect binary-incompatible public API changes.
 - When intentionally changing public API, regenerate the baseline with `./gradlew :library:updateKotlinAbi --no-configuration-cache` and commit the updated ABI dump files under `library/api/`.
 
+## Kotlin/JS and Wasm dependencies
+
+Gradle generates the npm workspaces. After changing Kotlin, npm overrides or the project version, run
+`./gradlew kotlinUpgradePackageLock kotlinWasmUpgradePackageLock --no-configuration-cache` and commit the changes under `kotlin-js-store/`.
+The JS `package.json` files are generated copies for Renovate and Dependabot. Change dependencies in Gradle.
+
+Renovate refreshes the JS lock weekly with the repository's seven-day minimum release age. The Wasm workspace has no external npm dependencies.
+CI compares the JS manifests with Gradle's output and audits lock maintenance PRs for high and critical findings.
+
+Run `./gradlew jsNodeTest wasmJsNodeTest jsBrowserTest --no-configuration-cache` to verify both locks. Playwright downloads Chromium on the first browser run.
+
 ## Performance Regression Check
 
 - Deterministic key-size checks (`FractionalIndexGeneratorBenchmarkRegressionTest`) run in regular JVM tests.
