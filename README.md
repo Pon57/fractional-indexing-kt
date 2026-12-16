@@ -159,6 +159,12 @@ Run `./gradlew jsNodeTest wasmJsNodeTest jsBrowserTest --no-configuration-cache`
   - `./gradlew :library:jvmTest -PrunPerformanceTests=true --tests dev.pon.fractionalindexing.FractionalIndexGeneratorPerformanceRegressionTest --rerun-tasks --no-configuration-cache`
 - Compare absolute timings on equivalent hardware; local results from different machines are observational.
 
+## GitHub Actions dependencies
+
+Use full release tags in workflow steps. GitHub resolves them to the commits in `.github/workflows/actions.lock`.
+After adding or changing an action, run `gh actions-lock` from the repository root, review the workflow and lockfile changes together, then run `gh actions-lock --verify`.
+Install the [GitHub CLI extension](https://github.com/github/gh-actions-lock) with `gh extension install github/gh-actions-lock`.
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).
