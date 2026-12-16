@@ -1,5 +1,6 @@
 import org.gradle.kotlin.dsl.android
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.ExperimentalJsTestDsl
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
 
@@ -66,7 +67,12 @@ kotlin {
                 }
             }
         }
-        browser()
+        browser {
+            @OptIn(ExperimentalJsTestDsl::class)
+            test {
+                chromium()
+            }
+        }
     }
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs {

@@ -15,6 +15,12 @@
     },
     "packageRules": [
         {
+            "description": "Gradle generates these npm manifests and the maintenance workflow refreshes their locks",
+            "matchManagers": ["npm"],
+            "matchFileNames": ["kotlin-js-store/**"],
+            "enabled": false,
+        },
+        {
             "matchDepNames": [
                 "com.android.kotlin.multiplatform.library",
             ],

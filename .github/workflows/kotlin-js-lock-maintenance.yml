@@ -1,0 +1,125 @@
+name: Kotlin/JS Lock Maintenance
+
+on:
+  schedule:
+    - cron: "37 3 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: kotlin-js-lock-maintenance
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: zulu
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
+
+      - name: Resolve fresh npm dependencies in a clean checkout
+        env:
+          npm_config_min_release_age: "7"
+          npm_config_ignore_scripts: "true"
+        run: |
+          rm -- kotlin-js-store/package-lock.json kotlin-js-store/wasm/package-lock.json
+          ./gradlew kotlinUpgradePackageLock kotlinWasmUpgradePackageLock --no-configuration-cache
+
+      - name: Audit both generated workspaces
+        run: |
+          for workspace in build/js build/wasm; do
+            (cd "$workspace" && npm audit --package-lock-only --audit-level=high)
+          done
+
+      - name: Check for lockfile changes
+        id: diff
+        run: |
+          git diff --exit-code -- . ':!kotlin-js-store/package-lock.json' ':!kotlin-js-store/wasm/package-lock.json'
+          if ! git diff --quiet -- kotlin-js-store; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Verify clean installs and test both targets
+        if: steps.diff.outputs.changed == 'true'
+        run: ./gradlew clean jsNodeTest wasmJsNodeTest jsBrowserTest :library:checkKotlinAbi --no-configuration-cache
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.diff.outputs.changed == 'true'
+        with:
+          name: npm-locks
+          path: |
+            kotlin-js-store/package-lock.json
+            kotlin-js-store/wasm/package-lock.json
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: refresh
+    if: needs.refresh.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-locks
+          path: kotlin-js-store
+
+      # Use the same repository App as tagpr so the PR runs the required checks.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        with:
+          app-id: ${{ secrets.TAGPR_APP_ID }}
+          private-key: ${{ secrets.TAGPR_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open a signed lockfile PR
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          github-token: ${{ steps.app.outputs.token }}
+          script: |
+            const fs = require('node:fs')
+            const { owner, repo } = context.repo
+            const prefix = 'ci/kotlin-js-locks-'
+            const open = await github.paginate(github.rest.pulls.list, {
+              owner, repo, state: 'open', base: 'main', per_page: 100
+            })
+            const pending = open.find(pr => pr.head.repo?.full_name === `${owner}/${repo}` && pr.head.ref.startsWith(prefix))
+            if (pending) return core.info(`Already open: ${pending.html_url}`)
+
+            const { data: main } = await github.rest.git.getRef({ owner, repo, ref: 'heads/main' })
+            if (main.object.sha !== context.sha) return core.warning('main changed during the refresh. Run again on the new head.')
+
+            const branch = prefix + context.runId + '-' + process.env.GITHUB_RUN_ATTEMPT
+            const title = 'chore(deps): refresh Kotlin/JS and Wasm npm locks'
+            const additions = ['kotlin-js-store/package-lock.json', 'kotlin-js-store/wasm/package-lock.json']
+              .map(path => ({ path, contents: fs.readFileSync(path, 'base64') }))
+            await github.rest.git.createRef({ owner, repo, ref: 'refs/heads/' + branch, sha: context.sha })
+            await github.graphql(`mutation($input: CreateCommitOnBranchInput!) {
+              createCommitOnBranch(input: $input) { commit { oid } }
+            }`, { input: {
+              branch: { repositoryNameWithOwner: `${owner}/${repo}`, branchName: branch },
+              expectedHeadOid: context.sha, message: { headline: title }, fileChanges: { additions }
+            } })
+            const { data: pr } = await github.rest.pulls.create({
+              owner, repo, base: 'main', head: branch, title,
+              body: 'Refreshed both npm locks with a seven-day minimum release age. Checked npm audit, Node.js, Chromium and Kotlin ABI compatibility.'
+            })
+            core.info(pr.html_url)
