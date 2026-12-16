@@ -101,18 +101,6 @@ internal object FractionalIndexGeneratorCore {
 
     private fun midpointMajor(low: Long, high: Long): Long =
         if (low < 0L && high >= 0L) (low + high) / 2 else low + (high - low) / 2
-
-    fun rebalance(
-        count: Int,
-        lowerEndpoint: FractionalIndex?,
-        upperEndpoint: FractionalIndex?,
-    ): Result<List<FractionalIndex>> = rebalanceKeys(count, lowerEndpoint, upperEndpoint)
-
-    fun rebalanceOrThrow(
-        count: Int,
-        lowerEndpoint: FractionalIndex?,
-        upperEndpoint: FractionalIndex?,
-    ): List<FractionalIndex> = rebalance(count, lowerEndpoint, upperEndpoint).getOrThrow()
 }
 
 // Callers transfer ownership of a freshly allocated minor.

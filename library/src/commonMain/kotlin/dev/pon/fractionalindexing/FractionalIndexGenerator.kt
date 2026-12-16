@@ -1,6 +1,7 @@
 package dev.pon.fractionalindexing
 
 import dev.pon.fractionalindexing.internal.FractionalIndexGeneratorCore
+import dev.pon.fractionalindexing.internal.rebalanceKeys
 
 /**
  * Generates new [FractionalIndex] keys relative to existing ones.
@@ -8,6 +9,9 @@ import dev.pon.fractionalindexing.internal.FractionalIndexGeneratorCore
  * See also the extension functions [before], [after], and [between] on [FractionalIndex].
  */
 public object FractionalIndexGenerator {
+    // Return at each API boundary so an empty request never enters validation or generation.
+    private val noKeys = emptyList<FractionalIndex>()
+
     /** Returns a new index that sorts **before** [index]. */
     public fun before(index: FractionalIndex): FractionalIndex = FractionalIndexGeneratorCore.before(index)
 
@@ -48,11 +52,10 @@ public object FractionalIndexGenerator {
         count: Int,
         lowerEndpoint: FractionalIndex?,
         upperEndpoint: FractionalIndex?,
-    ): Result<List<FractionalIndex>> = FractionalIndexGeneratorCore.rebalance(
-        count = count,
-        lowerEndpoint = lowerEndpoint,
-        upperEndpoint = upperEndpoint,
-    )
+    ): Result<List<FractionalIndex>> {
+        if (count == 0) return Result.success(noKeys)
+        return FractionalIndexGeneratorCore.rebalanceKeys(count, lowerEndpoint, upperEndpoint)
+    }
 
     /**
      * Rebalances a sequence of [count] keys around optional endpoints, throwing on invalid arguments.
@@ -68,9 +71,8 @@ public object FractionalIndexGenerator {
         count: Int,
         lowerEndpoint: FractionalIndex?,
         upperEndpoint: FractionalIndex?,
-    ): List<FractionalIndex> = FractionalIndexGeneratorCore.rebalanceOrThrow(
-        count = count,
-        lowerEndpoint = lowerEndpoint,
-        upperEndpoint = upperEndpoint,
-    )
+    ): List<FractionalIndex> {
+        if (count == 0) return noKeys
+        return FractionalIndexGeneratorCore.rebalanceKeys(count, lowerEndpoint, upperEndpoint).getOrThrow()
+    }
 }

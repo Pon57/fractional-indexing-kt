@@ -44,13 +44,14 @@ class FractionalIndexGeneratorRebalanceContractTest {
     @Test
     fun rebalanceOrThrow_withInvalidInputs_throws() {
         for (case in invalidCases) {
-            assertFailsWith<IllegalArgumentException>("Expected throw for $case") {
+            val error = assertFailsWith<IllegalArgumentException>("Expected throw for $case") {
                 FractionalIndexGenerator.rebalanceOrThrow(
                     count = case.count,
                     lowerEndpoint = case.lowerEndpoint,
                     upperEndpoint = case.upperEndpoint,
                 )
             }
+            assertEquals(case.expectedMessage, error.message, "Wrong message for $case")
         }
     }
 
@@ -65,6 +66,30 @@ class FractionalIndexGeneratorRebalanceContractTest {
         assertRebalanceParity(16, null, null)
         assertRebalanceParity(1, lower, lower)
         assertRebalanceParity(0, lower, upper)
+    }
+
+    @Test
+    fun rebalance_withOnlyEndpoints_preservesListOrderAndBounds() {
+        val lower = FractionalIndex.default().before()
+        val upper = FractionalIndex.default().after()
+        val keys = FractionalIndexGenerator.rebalanceOrThrow(2, lower, upper)
+
+        assertEquals(listOf(lower, upper), keys)
+        assertEquals(keys, FractionalIndexGenerator.rebalance(2, lower, upper).getOrThrow())
+        assertFailsWith<IndexOutOfBoundsException> { keys[-1] }
+        assertFailsWith<IndexOutOfBoundsException> { keys[2] }
+    }
+
+    @Test
+    fun openRanges_matchRepeatedEdgeInsertion() {
+        val start = FractionalIndex.default()
+        for (count in listOf(1, 2, 64, 130)) {
+            val forward = generateSequence(start) { it.after() }.take(count).toList()
+            val backward = generateSequence(start) { it.before() }.take(count).toList().asReversed()
+            assertEquals(forward, FractionalIndexGenerator.rebalanceOrThrow(count, null, null))
+            assertEquals(forward, FractionalIndexGenerator.rebalanceOrThrow(count, start, null))
+            assertEquals(backward, FractionalIndexGenerator.rebalanceOrThrow(count, null, start))
+        }
     }
 
     @Test
@@ -170,6 +195,15 @@ class FractionalIndexGeneratorRebalanceContractTest {
         ).getOrThrow()
 
         assertTrue(generated.isEmpty())
+    }
+
+    @Test
+    fun zeroCount_ignoresReversedEndpointsInBothApis() {
+        val lower = FractionalIndex.default().after()
+        val upper = FractionalIndex.default().before()
+
+        assertTrue(FractionalIndexGenerator.rebalance(0, lower, upper).getOrThrow().isEmpty())
+        assertTrue(FractionalIndexGenerator.rebalanceOrThrow(0, lower, upper).isEmpty())
     }
 
     @Test

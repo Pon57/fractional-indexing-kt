@@ -12,63 +12,59 @@ internal fun FractionalIndexGeneratorCore.rebalanceKeys(
     lowerEndpoint: FractionalIndex?,
     upperEndpoint: FractionalIndex?,
 ): Result<List<FractionalIndex>> = invalidArgumentToResult {
-    validateRebalanceArgumentsOrThrow(count, lowerEndpoint, upperEndpoint)
+    require(count > 0) { NON_NEGATIVE_COUNT_MESSAGE }
+    if (lowerEndpoint != null && upperEndpoint != null) {
+        val order = lowerEndpoint.compareTo(upperEndpoint)
+        when {
+            order > 0 -> throw IllegalArgumentException(INVALID_ENDPOINT_ORDER_MESSAGE)
+            order == 0 -> require(count == 1) { INVALID_ENDPOINT_COUNT_RANGE_MESSAGE }
+            else -> require(count >= 2) { INVALID_ENDPOINT_COUNT_RANGE_MESSAGE }
+        }
+    }
 }.map {
     // Only validation errors belong in the Result. Generation errors must propagate.
     when {
-        count == 0 -> emptyList()
-        upperEndpoint == null -> rebalanceFrom(count, lowerEndpoint ?: DEFAULT_INDEX)
-        lowerEndpoint == null -> rebalanceTo(count, upperEndpoint)
-        count == 1 -> listOf(lowerEndpoint)
+        count == 1 -> listOf(lowerEndpoint ?: upperEndpoint ?: DEFAULT_INDEX)
+        lowerEndpoint == null || upperEndpoint == null -> {
+            val start = upperEndpoint ?: lowerEndpoint ?: DEFAULT_INDEX
+            val keys = arrayOfNulls<FractionalIndex>(count)
+            keys[if (upperEndpoint == null) 0 else count - 1] = start
+            var current = start
+            if (upperEndpoint == null) {
+                for (i in 1 until count) {
+                    current = after(current)
+                    keys[i] = current
+                }
+            } else {
+                for (i in count - 2 downTo 0) {
+                    current = before(current)
+                    keys[i] = current
+                }
+            }
+            // The endpoint and the loop fill every slot before the array becomes visible.
+            @Suppress("UNCHECKED_CAST")
+            (keys as Array<FractionalIndex>).asList()
+        }
+        count == 2 -> RebalanceEndpoints(lowerEndpoint, upperEndpoint)
         else -> rebalanceRange(count - 2, lowerEndpoint, upperEndpoint, depth = 0, includeEndpoints = true)
     }
 }
 
-private fun FractionalIndexGeneratorCore.validateRebalanceArgumentsOrThrow(
-    count: Int,
-    lowerEndpoint: FractionalIndex?,
-    upperEndpoint: FractionalIndex?,
-) {
-    require(count >= 0) { NON_NEGATIVE_COUNT_MESSAGE }
-    if (count == 0 || lowerEndpoint == null || upperEndpoint == null) return
+// Store the two endpoints directly, avoiding a separate array for a range with no interior.
+private class RebalanceEndpoints(
+    private val lower: FractionalIndex,
+    private val upper: FractionalIndex,
+) : AbstractList<FractionalIndex>(), RandomAccess {
+    override val size: Int get() = 2
 
-    val endpointOrder = lowerEndpoint.compareTo(upperEndpoint)
-    when {
-        endpointOrder > 0 -> throw IllegalArgumentException(INVALID_ENDPOINT_ORDER_MESSAGE)
-        endpointOrder == 0 -> require(count == 1) { INVALID_ENDPOINT_COUNT_RANGE_MESSAGE }
-        else -> require(count >= 2) { INVALID_ENDPOINT_COUNT_RANGE_MESSAGE }
+    override fun get(index: Int): FractionalIndex = when (index) {
+        0 -> lower
+        1 -> upper
+        else -> throw IndexOutOfBoundsException("index: $index, size: $size")
     }
 }
 
-private fun FractionalIndexGeneratorCore.rebalanceFrom(
-    count: Int,
-    lowerEndpoint: FractionalIndex,
-): List<FractionalIndex> {
-    val generated = ArrayList<FractionalIndex>(count)
-    var current = lowerEndpoint
-    generated.add(current)
-
-    repeat(count - 1) {
-        current = after(current)
-        generated.add(current)
-    }
-    return generated
-}
-
-private fun FractionalIndexGeneratorCore.rebalanceTo(
-    count: Int,
-    upperEndpoint: FractionalIndex,
-): List<FractionalIndex> {
-    val generated = MutableList(count) { upperEndpoint }
-    var current = upperEndpoint
-    for (index in count - 2 downTo 0) {
-        current = before(current)
-        generated[index] = current
-    }
-    return generated
-}
-
-// count always describes the interior. Only the outermost call includes the endpoints.
+// Callers handle empty interiors. Only the outermost call includes the endpoints.
 internal fun FractionalIndexGeneratorCore.rebalanceRange(
     count: Int,
     lower: FractionalIndex,
@@ -76,8 +72,6 @@ internal fun FractionalIndexGeneratorCore.rebalanceRange(
     depth: Int,
     includeEndpoints: Boolean = false,
 ): List<FractionalIndex> {
-    if (count == 0) return if (includeEndpoints) listOf(lower, upper) else emptyList()
-
     val optimized = when {
         depth >= MAX_REBALANCE_OPTIMIZATION_DEPTH -> null
         lower.major != upper.major -> rebalanceAcrossMajorGapOrNull(count, lower, upper, depth)
