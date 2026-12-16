@@ -11,7 +11,13 @@ plugins {
 }
 
 group = "dev.pon"
-version = rootProject.file("VERSION").readText().trim()
+val versionFile = rootProject.file("VERSION")
+version = versionFile.readText().trim()
+
+// A version bump must regenerate the npm workspaces even in a warm checkout.
+tasks.named { it.endsWith("PackageJson") }.configureEach {
+    inputs.file(versionFile)
+}
 
 val runPerformanceTests = providers.gradleProperty("runPerformanceTests")
     .map { it.toBooleanStrict() }
