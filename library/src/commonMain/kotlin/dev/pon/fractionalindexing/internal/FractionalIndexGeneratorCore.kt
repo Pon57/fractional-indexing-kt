@@ -50,15 +50,18 @@ internal object FractionalIndexGeneratorCore {
     internal val defaultSuccessorMidpoint: FractionalIndex get() = CompactKeys.midpoint
 
     fun before(index: FractionalIndex): FractionalIndex {
-        if (index.major == 0L && index.minor.size == 2 && index.minor[0] == FractionalIndex.TERMINATOR) {
-            return DEFAULT_INDEX
-        }
-        return edgeInsert(index, forward = false)
+        if (index.major != 0L) return nonZeroEdge(index, forward = false)
+        val first = index.minor[0].toInt()
+        if (first > TERMINATOR_INT || (first == TERMINATOR_INT && index.minor.size == 2)) return DEFAULT_INDEX
+        return if (first > FractionalIndex.COMPACT_FIRST_MIN) shortKey(first - 1) else FractionalIndex.fromMajor(-1L)
     }
 
     fun after(index: FractionalIndex): FractionalIndex {
-        if (index.major == 0L && index.minor.size == 1) return successor
-        return edgeInsert(index, forward = true)
+        if (index.major != 0L) return nonZeroEdge(index, forward = true)
+        if (index.minor.size == 1) return successor
+        val first = index.minor[0].toInt()
+        if (first < TERMINATOR_INT) return DEFAULT_INDEX
+        return if (first < FractionalIndex.COMPACT_FIRST_MAX) shortKey(first + 1) else FractionalIndex.fromMajor(1L)
     }
 
     fun between(first: FractionalIndex, second: FractionalIndex): Result<FractionalIndex> {
@@ -70,24 +73,17 @@ internal object FractionalIndexGeneratorCore {
     fun betweenOrThrow(first: FractionalIndex, second: FractionalIndex): FractionalIndex =
         betweenOrNull(first, second) ?: throw IllegalArgumentException(DISTINCT_BOUNDS_MESSAGE)
 
-    private fun betweenOrNull(first: FractionalIndex, second: FractionalIndex): FractionalIndex? = when {
-        first.major == second.major -> betweenSameMajorOrNull(first, second)
-        // Distinct opposite majors have a non-adjacent gap centered on zero.
-        first.major == -second.major -> DEFAULT_INDEX
-        first.major < second.major -> betweenDifferentMajors(first, second)
-        else -> betweenDifferentMajors(second, first)
-    }
-
     internal fun betweenOrdered(left: FractionalIndex, right: FractionalIndex): FractionalIndex =
-        if (left.major == right.major) {
-            checkNotNull(betweenSameMajorOrNull(left, right)) { INVALID_BOUNDS_MESSAGE }
-        } else {
-            betweenDifferentMajors(left, right)
-        }
+        checkNotNull(betweenOrNull(left, right)) { INVALID_BOUNDS_MESSAGE }
 
-    private fun betweenDifferentMajors(left: FractionalIndex, right: FractionalIndex): FractionalIndex {
-        if (left.major == right.major - 1L) return betweenAdjacentMajors(left, right)
-        val midpoint = midpointMajor(left.major, right.major)
+    private fun betweenOrNull(first: FractionalIndex, second: FractionalIndex): FractionalIndex? {
+        val a = first.major
+        val b = second.major
+        if (a == b) return betweenSameMajorOrNull(first, second)
+        if (a == -b) return DEFAULT_INDEX
+        if (a == b - 1L) return betweenAdjacentMajors(first, second)
+        if (b == a - 1L) return betweenAdjacentMajors(second, first)
+        val midpoint = if (a < b) midpointMajor(a, b) else midpointMajor(b, a)
         return if (midpoint == 0L) DEFAULT_INDEX else FractionalIndex.fromMajor(midpoint)
     }
 
@@ -101,16 +97,4 @@ internal object FractionalIndexGeneratorCore {
 
     private fun midpointMajor(low: Long, high: Long): Long =
         if (low < 0L && high >= 0L) (low + high) / 2 else low + (high - low) / 2
-}
-
-// Callers transfer ownership of a freshly allocated minor.
-internal fun fractionalIndexFromOwnedMinor(
-    major: Long,
-    minor: UByteArray,
-): FractionalIndex {
-    return if (major == 0L && FractionalIndex.isCompactMinor(minor)) {
-        FractionalIndex.fromCompactMinorUnsafe(minor)
-    } else {
-        FractionalIndex.fromMajorMinor(major, minor)
-    }
 }

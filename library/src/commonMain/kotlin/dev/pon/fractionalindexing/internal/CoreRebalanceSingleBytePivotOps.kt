@@ -25,7 +25,7 @@ private fun FractionalIndexGeneratorCore.buildRecursiveKeys(
     val half = remaining / 2
     return buildShortestFixedPivotCandidate(
         distributedCount = remaining,
-        leftCounts = linkedSetOf(half, (remaining + 1) / 2, half - 1, 0, remaining).filter { it >= 0 },
+        leftCounts = distinctSplits(0, remaining, half, (remaining + 1) / 2, half - 1, 0, remaining),
         includePivot = true,
         lowerExclusive = window.lower,
         pivot = window.keyAt(window.leftByte + 1),
@@ -40,30 +40,35 @@ internal fun buildBalancedKeys(
     includeEndpoints: Boolean,
 ): List<FractionalIndex> {
     val major = window.lower.major
-    val prefix = window.lower.minor
-    val pivotIndex = window.prefixLength
-    val left = window.leftByte.toUByte()
-    val right = window.rightByte.toUByte()
-    val generated = ArrayList<FractionalIndex>(if (includeEndpoints) count + 2 else count)
-    if (includeEndpoints) generated.add(window.lower)
-    val half = count / 2
-    // These fresh, terminated minors keep the first byte of a compact bound
-    // or use the pivot between the two compact first bytes.
     fun key(minor: UByteArray) = if (major == 0L) {
         FractionalIndex.fromCompactMinorUnsafe(minor)
     } else {
         FractionalIndex.fromMajorMinor(major, minor)
     }
 
-    for (rank in 1..half) {
-        generated.add(key(buildRankedMinor(prefix, pivotIndex, left, rank, after = true)))
+    val prefix = window.lower.minor
+    val pivotIndex = window.prefixLength
+    val left = window.leftByte.toUByte()
+    val right = window.rightByte.toUByte()
+    return buildKeyRange(count, window.lower, window.upper, includeEndpoints) { keys, start ->
+        val half = count / 2
+        // For a one-byte prefix, both ranks fit in four bytes through the
+        // shorter (after) stride. Hoist the shared byte and skip per-rank sizing.
+        val direct = if (pivotIndex == 1) minOf(half, AFTER_RANK_STRIDE) else 0
+        if (direct > 0) {
+            val first = prefix[0]
+            val end = FractionalIndex.TERMINATOR
+            for (rank in 1..direct) {
+                keys[start + rank - 1] = key(ubyteArrayOf(first, left, (end.toInt() + rank).toUByte(), end))
+                keys[start + count - rank] = key(ubyteArrayOf(first, right, (end.toInt() - rank).toUByte(), end))
+            }
+        }
+        for (rank in direct + 1..half) {
+            keys[start + rank - 1] = key(buildRankedMinor(prefix, pivotIndex, left, rank, after = true))
+            keys[start + count - rank] = key(buildRankedMinor(prefix, pivotIndex, right, rank, after = false))
+        }
+        if (count % 2 != 0) {
+            keys[start + half] = key(buildMinorAtPivot(prefix, pivotIndex, (left + 1u).toUByte()))
+        }
     }
-    if (count % 2 != 0) {
-        generated.add(key(buildMinorAtPivot(prefix, pivotIndex, (left + 1u).toUByte())))
-    }
-    for (rank in half downTo 1) {
-        generated.add(key(buildRankedMinor(prefix, pivotIndex, right, rank, after = false)))
-    }
-    if (includeEndpoints) generated.add(window.upper)
-    return generated
 }

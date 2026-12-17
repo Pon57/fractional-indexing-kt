@@ -33,7 +33,7 @@ internal fun FractionalIndexGeneratorCore.rebalanceAroundZeroMajorCompactFrontie
         )
         generated.add(insertion.insertIndex, insertion.candidate)
     }
-    return bestWithBalancedFallback(count, lowerExclusive, upperExclusive, generated)
+    return generated
 }
 
 private class CompactFrontierInsertion(
@@ -86,34 +86,23 @@ private fun FractionalIndexGeneratorCore.chooseBestCompactFrontierInsertion(
 
     var best: CompactFrontierInsertion? = null
     var previous = lowerExclusive
-    for (insertIndex in 0..generated.size) {
-        val next = if (insertIndex < generated.size) generated[insertIndex] else upperExclusive
-        for (insertion in buildCompactFrontierInsertionsForGap(insertIndex, previous, next)) {
-            if (best == null || isBetter(insertion, best)) best = insertion
+    for (i in 0..generated.size) {
+        val next = if (i < generated.size) generated[i] else upperExclusive
+        fun consider(candidate: FractionalIndex) {
+            val entry = CompactFrontierInsertion(i, candidate, previous, next)
+            val winner = best
+            if (winner == null || isBetter(entry, winner)) best = entry
         }
+
+        val middle = betweenOrdered(previous, next)
+        consider(middle)
+        val fromRight = before(next)
+        if (fromRight > previous && fromRight != middle) consider(fromRight)
+        val fromLeft = after(previous)
+        if (fromLeft < next && fromLeft != middle && fromLeft != fromRight) consider(fromLeft)
         previous = next
     }
     return checkNotNull(best) { "no valid insertion found in compact frontier" }
-}
-
-private fun FractionalIndexGeneratorCore.buildCompactFrontierInsertionsForGap(
-    insertIndex: Int,
-    lowerBound: FractionalIndex,
-    upperBound: FractionalIndex,
-): List<CompactFrontierInsertion> {
-    val insertions = ArrayList<CompactFrontierInsertion>(3)
-
-    fun addCandidate(candidate: FractionalIndex) {
-        if (candidate <= lowerBound || candidate >= upperBound) return
-        if (insertions.none { it.candidate == candidate }) {
-            insertions.add(CompactFrontierInsertion(insertIndex, candidate, lowerBound, upperBound))
-        }
-    }
-
-    addCandidate(betweenOrdered(lowerBound, upperBound))
-    addCandidate(before(upperBound))
-    addCandidate(after(lowerBound))
-    return insertions
 }
 
 // Read-only view of [base] with [element] logically inserted at [insertIndex].

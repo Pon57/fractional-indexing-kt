@@ -29,14 +29,15 @@ internal fun FractionalIndexGeneratorCore.projectedLength(
     val inner = anchor.lengthWithMinor(innerSize)
     if (opposite <= inner) return inner
 
-    // The next edge step starts at the same pivot. A carry reaches the terminator.
+    // A further step fits within the inner gap except at a carry or at
+    // the compact range boundary, where only the opposite side can fit.
     val value = candidate.value
-    val edge = when {
-        value == (if (fromLeft) UBYTE_MAX_INT else 0) -> anchor.lengthWithMinor(extended)
-        fromLeft -> anchor.edgeLength(minimalAfter(value), pivot)
-        else -> anchor.edgeLength(minimalBefore(value), pivot)
+    if (anchor.major == 0L) {
+        val limit = if (fromLeft) FractionalIndex.COMPACT_FIRST_MAX else FractionalIndex.COMPACT_FIRST_MIN
+        return if (value == limit) opposite else inner
     }
-    return maxOf(inner, minOf(edge, opposite))
+    if (value != (if (fromLeft) UBYTE_MAX_INT else 0)) return inner
+    return maxOf(inner, minOf(anchor.lengthWithMinor(extended), opposite))
 }
 
 internal fun FractionalIndex.edgeLength(step: MinorStep, pivot: Int): Int {

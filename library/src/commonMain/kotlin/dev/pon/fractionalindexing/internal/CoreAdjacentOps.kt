@@ -17,27 +17,44 @@ internal fun FractionalIndexGeneratorCore.betweenAdjacentMajors(
     val rightEdge = right.edgeLength(rightMinimal, rightPivot)
     check(leftEdge != Int.MAX_VALUE || rightEdge != Int.MAX_VALUE) { INVALID_FORMAT_MESSAGE }
 
+    // A valid zero-major step uses at most two bytes. It always satisfies
+    // the one-byte length allowance against a nonempty opposite minor.
+    if (leftEdge == Int.MAX_VALUE ||
+        (right.major == 0L && rightEdge != Int.MAX_VALUE && keepZeroSide(right, left))
+    ) {
+        val step = adjacentStep(right, rightPivot, rightMinimal, leftEdge, fromLeft = false)
+        return applyStep(right, step, rightPivot)
+    }
     val leftStep = adjacentStep(left, leftPivot, leftMinimal, rightEdge, fromLeft = true)
+    if (rightEdge == Int.MAX_VALUE || (left.major == 0L && keepZeroSide(left, right))) {
+        return applyStep(left, leftStep, leftPivot)
+    }
     val rightStep = adjacentStep(right, rightPivot, rightMinimal, leftEdge, fromLeft = false)
-    val chooseLeft = when {
-        leftEdge == Int.MAX_VALUE -> false
-        rightEdge == Int.MAX_VALUE -> true
-        else -> chooseAdjacentSide(
-            left = left,
-            right = right,
-            leftStep = leftStep,
-            rightStep = rightStep,
-            leftPivot = leftPivot,
-            rightPivot = rightPivot,
-            leftEdge = leftEdge,
-            rightEdge = rightEdge,
-        )
-    }
+    val chooseLeft = chooseAdjacentSide(
+        left = left,
+        right = right,
+        leftStep = leftStep,
+        rightStep = rightStep,
+        leftPivot = leftPivot,
+        rightPivot = rightPivot,
+        leftEdge = leftEdge,
+        rightEdge = rightEdge,
+    )
     return if (chooseLeft) {
-        fractionalIndexFromOwnedMinor(left.major, leftStep.applyTo(left.minor, leftPivot))
+        applyStep(left, leftStep, leftPivot)
     } else {
-        fractionalIndexFromOwnedMinor(right.major, rightStep.applyTo(right.minor, rightPivot))
+        applyStep(right, rightStep, rightPivot)
     }
+}
+
+private fun FractionalIndexGeneratorCore.applyStep(
+    anchor: FractionalIndex,
+    step: MinorStep,
+    pivot: Int,
+): FractionalIndex {
+    if (anchor.major == 0L) return if (step.endsAtPivot) DEFAULT_INDEX else shortKey(step.value)
+    if (pivot == 0 && step.endsAtPivot) return FractionalIndex.fromMajor(anchor.major)
+    return anchor.withOwnedMinor(step.applyTo(anchor.minor, pivot))
 }
 
 private fun FractionalIndexGeneratorCore.chooseAdjacentSide(
@@ -52,8 +69,6 @@ private fun FractionalIndexGeneratorCore.chooseAdjacentSide(
 ): Boolean {
     val leftSize = leftStep.size(leftPivot)
     val rightSize = rightStep.size(rightPivot)
-    if (left.major == 0L && keepZeroSide(left, right, leftSize, rightSize)) return true
-    if (right.major == 0L && keepZeroSide(right, left, rightSize, leftSize)) return false
 
     val leftLength = left.lengthWithMinor(leftSize)
     val rightLength = right.lengthWithMinor(rightSize)
@@ -78,18 +93,16 @@ private fun FractionalIndexGeneratorCore.chooseAdjacentSide(
 private fun FractionalIndexGeneratorCore.keepZeroSide(
     zero: FractionalIndex,
     other: FractionalIndex,
-    zeroSize: Int,
-    otherSize: Int,
 ): Boolean {
     val tightGap = boundaryPressure(zero.minor) >= TIGHT_GAP_PRESSURE_THRESHOLD &&
         boundaryPressure(other.minor) >= TIGHT_GAP_PRESSURE_THRESHOLD
-    return !tightGap && zeroSize <= otherSize + 1 && zero.minor.size <= other.minor.size + 2
+    return !tightGap && zero.minor.size <= other.minor.size + 2
 }
 
 private fun FractionalIndexGeneratorCore.stepPressure(anchor: FractionalIndex, step: MinorStep, pivot: Int): Int =
     if (pivot == 0) abs(step.value - TERMINATOR_INT) else boundaryPressure(anchor.minor)
 
-private fun FractionalIndexGeneratorCore.adjacentStep(
+internal fun FractionalIndexGeneratorCore.adjacentStep(
     anchor: FractionalIndex,
     pivot: Int,
     minimal: MinorStep,
@@ -98,12 +111,23 @@ private fun FractionalIndexGeneratorCore.adjacentStep(
 ): MinorStep {
     val current = anchor.minor[pivot].toInt()
     val spread = if (fromLeft) spreadAfter(current) else spreadBefore(current)
+    if (minimal == spread) return minimal
     if (anchor.major == 0L && spread.compactSizeOrNegative(pivot) < 0) return minimal
 
-    val minimalProjected = projectedLength(anchor, minimal, opposite, fromLeft, pivot)
-    val spreadProjected = projectedLength(anchor, spread, opposite, fromLeft, pivot)
-    if (spreadProjected != minimalProjected) {
-        return if (spreadProjected < minimalProjected) spread else minimal
+    // On a wide step the projected inner gap takes just one digit and
+    // the terminator. A minimal step can only tie it by ending in the
+    // next byte. At a compact boundary, check the opposite edge as well.
+    val boundary = if (fromLeft) FractionalIndex.COMPACT_FIRST_MAX else FractionalIndex.COMPACT_FIRST_MIN
+    if (pivot < anchor.minor.lastIndex && abs(current - spread.value) > 1 && spread.value != boundary) {
+        val next = anchor.minor[pivot + 1].toInt()
+        val minimalTies = if (fromLeft) next < TERMINATOR_INT else minimal.endsAtPivot && next > TERMINATOR_INT
+        if (!minimalTies) return spread
+    } else {
+        val minimalProjected = projectedLength(anchor, minimal, opposite, fromLeft, pivot)
+        val spreadProjected = projectedLength(anchor, spread, opposite, fromLeft, pivot)
+        if (spreadProjected != minimalProjected) {
+            return if (spreadProjected < minimalProjected) spread else minimal
+        }
     }
 
     // Spread always adds a terminator. Equal-size steps with an unchanged first byte tie.

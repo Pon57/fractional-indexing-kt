@@ -19,10 +19,6 @@ internal object RebalanceThresholds {
     // the boundaries, but only matter in relatively small windows.
     const val MAJOR_GAP_EDGE_CANDIDATE = 32
 
-    // Wide same-major byte gaps can look good under simple even spacing but still
-    // lose immediate headroom against the midpoint-recursive layout.
-    const val MINOR_GAP_BALANCED_CANDIDATE = 32
-
     // Cross-terminator windows can hide shorter recursive layouts that are invisible
     // to the immediate-byte capacity estimate around 0x80, so try every split while
     // the rebalance is still small enough to keep candidate explosion bounded.

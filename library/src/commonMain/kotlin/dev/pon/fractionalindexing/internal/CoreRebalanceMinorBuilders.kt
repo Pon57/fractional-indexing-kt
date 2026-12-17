@@ -4,7 +4,7 @@ import dev.pon.fractionalindexing.FractionalIndex
 
 // Number of distinct after-ranks that fit in a single suffix byte (TERMINATOR+1 .. 0xFF).
 // TERMINATOR is 0x80 (128), so 0xFF - 0x80 = 127.
-private const val AFTER_RANK_STRIDE = 127
+internal const val AFTER_RANK_STRIDE = 127
 
 // Number of distinct before-ranks that fit in a single suffix byte (0x00 .. TERMINATOR-1).
 // TERMINATOR is 0x80 (128).
@@ -45,12 +45,7 @@ internal fun buildRankedMinor(
     val offset = rank - repeats * stride
     val delta = if (after) offset else -offset
     val suffix = (FractionalIndex.TERMINATOR.toInt() + delta).toUByte()
-    if (repeats == 0) {
-        when (prefixLength) {
-            0 -> return ubyteArrayOf(pivotByte, suffix, FractionalIndex.TERMINATOR)
-            1 -> return ubyteArrayOf(prefix[0], pivotByte, suffix, FractionalIndex.TERMINATOR)
-        }
-    }
+    if (repeats == 0 && prefixLength == 0) return ubyteArrayOf(pivotByte, suffix, FractionalIndex.TERMINATOR)
     val suffixStart = prefixLength + 1
     val last = suffixStart + repeats
     val minor = UByteArray(last + 2)

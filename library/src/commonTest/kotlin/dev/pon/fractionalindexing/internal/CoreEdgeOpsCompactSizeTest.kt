@@ -16,6 +16,31 @@ class CoreEdgeOpsCompactSizeTest {
     private val edgeBytes = intArrayOf(0x3F, 0x40, 0x7F, 0x80, 0xBF, 0xC0, 0xFE, 0xFF)
 
     @Test
+    fun compactEdges_matchMaterializedStepsAcrossTheWholeRange() {
+        val end = FractionalIndex.TERMINATOR
+        for (first in FractionalIndex.COMPACT_FIRST_MIN..FractionalIndex.COMPACT_FIRST_MAX) {
+            val digit = first.toUByte()
+            for (minor in listOf(ubyteArrayOf(digit, end), ubyteArrayOf(digit, 0u, 255u, end))) {
+                val key = FractionalIndex.fromMajorMinor(0L, minor)
+                val before = core.beforeMinor(minor)
+                val after = core.afterMinor(minor)
+                val expectedBefore = when {
+                    digit == end && minor.size == 2 -> FractionalIndex.default()
+                    FractionalIndex.isCompactMinor(before) -> FractionalIndex.fromMajorMinor(0L, before)
+                    else -> FractionalIndex.fromMajor(-1L)
+                }
+                val expectedAfter = if (FractionalIndex.isCompactMinor(after)) {
+                    FractionalIndex.fromMajorMinor(0L, after)
+                } else {
+                    FractionalIndex.fromMajor(1L)
+                }
+                assertEquals(expectedBefore, core.before(key))
+                assertEquals(expectedAfter, core.after(key))
+            }
+        }
+    }
+
+    @Test
     fun edgeSteps_matchAllocatedCompactSizes() {
         for (first in edgeBytes) {
             checkSizes(ubyteArrayOf(first.toUByte(), FractionalIndex.TERMINATOR))

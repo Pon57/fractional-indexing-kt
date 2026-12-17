@@ -20,9 +20,8 @@ internal class RebalanceMinorWindow(
         }
     }
 
-    fun keyAt(pivotByte: Int): FractionalIndex = fractionalIndexFromOwnedMinor(
-        major = lower.major,
-        minor = buildMinorAtPivot(lower.minor, prefixLength, pivotByte.toUByte()),
+    fun keyAt(pivotByte: Int): FractionalIndex = lower.withOwnedMinor(
+        buildMinorAtPivot(lower.minor, prefixLength, pivotByte.toUByte()),
     )
 
     fun evenlySpacedOrNull(count: Int): List<FractionalIndex>? {

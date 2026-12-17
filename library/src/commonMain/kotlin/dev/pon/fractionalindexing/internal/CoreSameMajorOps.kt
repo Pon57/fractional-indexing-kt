@@ -6,22 +6,28 @@ import kotlin.math.abs
 // Stop at the first difference or the shorter minor's terminator. The lower
 // terminator can also occur inside a longer upper minor.
 internal fun minorPivotIndex(left: UByteArray, right: UByteArray): Int {
-    val limit = minOf(left.size, right.size) - 1
-    var index = 0
-    while (index < limit && left[index] == right[index]) index++
-    return index
+    val a = left.asByteArray()
+    val b = right.asByteArray()
+    val limit = minOf(a.size, b.size) - 1
+    var i = 0
+    while (i < limit && a[i] == b[i]) i++
+    return i
 }
 
 internal fun FractionalIndexGeneratorCore.betweenSameMajorOrNull(
     first: FractionalIndex,
     second: FractionalIndex,
 ): FractionalIndex? {
+    if (first.major == 0L) {
+        val firstByte = first.minor[0].toInt()
+        val secondByte = second.minor[0].toInt()
+        // Only 80 and 8080 share their first byte with three bytes in total.
+        if (firstByte == secondByte && first.minor.size + second.minor.size == 3) return defaultSuccessorMidpoint
+        if (abs(firstByte - secondByte) > 1) return shortKey((firstByte + secondByte) / 2)
+    }
+
     val a = first.minor
     val b = second.minor
-    if (first.major == 0L && (a.size == 1 || b.size == 1)) {
-        val other = if (a.size == 1) b else a
-        if (other.size == 2 && other[0] == FractionalIndex.TERMINATOR) return defaultSuccessorMidpoint
-    }
     val pivot = minorPivotIndex(a, b)
     val x = a[pivot].toInt()
     val y = b[pivot].toInt()
@@ -29,38 +35,38 @@ internal fun FractionalIndexGeneratorCore.betweenSameMajorOrNull(
     // is at least as short as either tail step and wins length ties.
     if (abs(x - y) > 1) {
         val midpoint = (x + y) / 2
-        if (first.major == 0L && pivot == 0) return shortKey(midpoint)
-        return fractionalIndexFromOwnedMinor(first.major, a.withTerminatedByte(pivot, midpoint))
+        return first.withOwnedMinor(a.withTerminatedByte(pivot, midpoint))
     }
-    val order = if (x == y) a.size - b.size else x - y
-    if (order == 0) return null
-    val lower = if (order < 0) first else second
-    val upper = if (order < 0) second else first
-    val left = lower.minor
-    val right = upper.minor
     val start = pivot + 1
-    // The default key itself fits between its two compact neighbors.
-    if (isDefaultGap(lower, upper)) {
-        return DEFAULT_INDEX
+    if (x == y) {
+        // Both minors ended, or the shorter one is a prefix of the longer one.
+        if (a.size == b.size) return null
+        val longer = if (a.size > b.size) a else b
+        return first.withOwnedMinor(lowerTail(longer, start))
     }
+    val lower = if (x < y) first else second
+    val upper = if (x < y) second else first
+    if (isDefaultGap(lower, upper)) return DEFAULT_INDEX
     val minor = when {
-        left.size == 1 -> beforeMinor(right, start)
-        right.size == 1 -> afterMinor(left, start)
-        pivot == left.lastIndex -> {
-            val i = right.decrementIndex(start)
-            val current = right[i].toInt()
-            val step = if (current > TERMINATOR_INT) MinorStep.END else spreadBefore(current)
-            step.applyTo(right, i)
-        }
-        pivot == right.lastIndex -> {
-            val i = left.incrementIndex(start)
-            val current = left[i].toInt()
-            val step = if (current < TERMINATOR_INT) MinorStep.END else spreadAfter(current)
-            step.applyTo(left, i)
-        }
+        start == lower.minor.size -> lowerTail(upper.minor, start)
+        start == upper.minor.size -> upperTail(lower.minor, start)
         else -> betweenAdjacentBytes(lower, upper, start)
     }
-    return fractionalIndexFromOwnedMinor(lower.major, minor)
+    return lower.withOwnedMinor(minor)
+}
+
+private fun FractionalIndexGeneratorCore.lowerTail(source: UByteArray, start: Int): UByteArray {
+    val i = source.decrementIndex(start)
+    val byte = source[i].toInt()
+    val step = if (start == 1 || byte > TERMINATOR_INT) minimalBefore(byte) else spreadBefore(byte)
+    return step.applyTo(source, i)
+}
+
+private fun FractionalIndexGeneratorCore.upperTail(source: UByteArray, start: Int): UByteArray {
+    val i = source.incrementIndex(start)
+    val byte = source[i].toInt()
+    val step = if (start == 1 || byte < TERMINATOR_INT) minimalAfter(byte) else spreadAfter(byte)
+    return step.applyTo(source, i)
 }
 
 // Called after ruling out a midpoint at the pivot. The only adjacent
@@ -112,16 +118,25 @@ private fun FractionalIndexGeneratorCore.betweenAdjacentBytes(
 ): UByteArray {
     val index = firstStepIndex(left.minor, right.minor, start)
     val leftByte = left.minor[index].toInt()
-    val rightByte = right.minor[index].toInt()
-    if (leftByte == UBYTE_MAX_INT) return spreadBefore(rightByte).applyTo(right.minor, index)
+    if (leftByte == UBYTE_MAX_INT) return spreadBefore(right.minor[index].toInt()).applyTo(right.minor, index)
 
     // The minimal left step wins only when it can stop a byte earlier.
     if (leftByte < TERMINATOR_INT) return MinorStep.END.applyTo(left.minor, index)
     val after = spreadAfter(leftByte)
     // On equal carry runs the first tail byte is 0xff vs 0x00, so the
     // left is closer to 0x80 (distance 127 vs 128).
-    if (rightByte == 0 || index > start) return after.applyTo(left.minor, index)
-    val before = spreadBefore(rightByte)
+    val rightByte = right.minor[start].toInt()
+    if (rightByte == 0) return after.applyTo(left.minor, index)
+    return chooseTail(left, right, start, after, spreadBefore(rightByte))
+}
+
+private fun FractionalIndexGeneratorCore.chooseTail(
+    left: FractionalIndex,
+    right: FractionalIndex,
+    start: Int,
+    after: MinorStep,
+    before: MinorStep,
+): UByteArray {
     val leftCost = abs(after.value - TERMINATOR_INT)
     val rightCost = abs(before.value - TERMINATOR_INT)
     if (leftCost != rightCost) {

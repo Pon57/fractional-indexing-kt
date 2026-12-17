@@ -64,6 +64,27 @@ private class RebalanceEndpoints(
     }
 }
 
+// Both ranked pivots and balanced plans know their output size. Reserve
+// endpoint slots only for the public result, never for a recursive split.
+internal inline fun buildKeyRange(
+    count: Int,
+    lower: FractionalIndex,
+    upper: FractionalIndex,
+    includeEndpoints: Boolean,
+    fill: (Array<FractionalIndex?>, Int) -> Unit,
+): List<FractionalIndex> {
+    val start = if (includeEndpoints) 1 else 0
+    val keys = arrayOfNulls<FractionalIndex>(count + 2 * start)
+    if (includeEndpoints) {
+        keys[0] = lower
+        keys[keys.lastIndex] = upper
+    }
+    fill(keys, start)
+    // Each writer fills exactly count interior slots before exposing the list.
+    @Suppress("UNCHECKED_CAST")
+    return (keys as Array<FractionalIndex>).asList()
+}
+
 // Callers handle empty interiors. Only the outermost call includes the endpoints.
 internal fun FractionalIndexGeneratorCore.rebalanceRange(
     count: Int,
@@ -87,16 +108,19 @@ internal fun FractionalIndexGeneratorCore.rebalanceRange(
         }
     }
 
+    // All small windows compare with the same balanced fallback once, after
+    // the optimized candidates so the existing first-wins rule is preserved.
     val interior = when {
-        optimized == null -> buildBalancedFallbackRebalance(count, lower, upper)
+        optimized == null -> return buildBalancedFallbackRebalance(count, lower, upper, includeEndpoints)
         count > RebalanceThresholds.OPTIMIZED_VS_BALANCED_FALLBACK -> optimized
-        else -> bestWithBalancedFallback(count, lower, upper, optimized)
+        else -> bestRebalanceCandidateOrThrow(lower, upper) {
+            consider(optimized)
+            consider(buildBalancedFallbackRebalance(count, lower, upper))
+        }
     }
     if (!includeEndpoints) return interior
-    return ArrayList<FractionalIndex>(count + 2).apply {
-        add(lower)
-        addAll(interior)
-        add(upper)
+    return buildKeyRange(count, lower, upper, includeEndpoints = true) { keys, start ->
+        for (i in interior.indices) keys[start + i] = interior[i]
     }
 }
 
@@ -116,14 +140,4 @@ private fun FractionalIndexGeneratorCore.optimizedMinorRebalanceOrNull(
     } else {
         rebalanceAcrossMinorGapOrNull(count, window, depth)
     }
-}
-
-internal fun FractionalIndexGeneratorCore.bestWithBalancedFallback(
-    count: Int,
-    lowerExclusive: FractionalIndex,
-    upperExclusive: FractionalIndex,
-    candidate: List<FractionalIndex>?,
-): List<FractionalIndex> = bestRebalanceCandidateOrThrow(lowerExclusive, upperExclusive) {
-    consider(candidate)
-    consider(buildBalancedFallbackRebalance(count, lowerExclusive, upperExclusive))
 }

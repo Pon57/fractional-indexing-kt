@@ -21,10 +21,7 @@ private fun FractionalIndexGeneratorCore.rebalanceFromExtendedLowerBoundaryOrNul
     window: RebalanceMinorWindow,
     depth: Int,
 ): List<FractionalIndex>? {
-    val pivot = fractionalIndexFromOwnedMinor(
-        major = window.lower.major,
-        minor = extendMinorWithTerminator(window.lower.minor),
-    )
+    val pivot = window.lower.withOwnedMinor(extendMinorWithTerminator(window.lower.minor))
     if (pivot <= window.lower || pivot >= window.upper) return null
 
     // Use the newly available short key first, then distribute the rest to its right.

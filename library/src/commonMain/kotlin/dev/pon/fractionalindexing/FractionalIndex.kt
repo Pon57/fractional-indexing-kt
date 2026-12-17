@@ -20,6 +20,12 @@ public class FractionalIndex private constructor(
     private var cachedHashCode: Long = 0L
     internal val encodedLength: Int get() = unsafeRawBytes.size
 
+    // Generation has already established that the owned minor is valid
+    // for this major. Reuse its encoded header length.
+    internal fun withOwnedMinor(bytes: UByteArray): FractionalIndex =
+        if (major == 0L) fromCompactMinorUnsafe(bytes)
+        else encode(major, bytes, encodedLength - minor.size)
+
     /**
      * Returns a defensive copy of the raw bytes backing this index.
      *
@@ -297,14 +303,23 @@ public class FractionalIndex private constructor(
                 else -> {
                     val length = header - 1
                     out[0] = ((POSITIVE_LONG_MIN_TAG + length - 2) xor mask).toUByte()
-                    var payload = magnitude xor mask.toLong()
-                    for (i in length downTo 1) {
+                    // Every long-form major has at least two payload bytes.
+                    val low = magnitude.toInt() xor mask
+                    out[length] = low.toUByte()
+                    out[length - 1] = (low ushr 8).toUByte()
+                    var payload = (magnitude xor mask.toLong()) ushr 16
+                    for (i in length - 2 downTo 1) {
                         out[i] = payload.toUByte()
                         payload = payload ushr 8
                     }
                 }
             }
-            if (minor.size == 1) out[header] = TERMINATOR else minor.copyInto(out, destinationOffset = header)
+            if (minor.size == 1) {
+                out[header] = TERMINATOR
+            } else {
+                // The byte views share storage and keep the copy result unboxed on the JVM.
+                minor.asByteArray().copyInto(out.asByteArray(), destinationOffset = header)
+            }
             return FractionalIndex(out, major, minor)
         }
 

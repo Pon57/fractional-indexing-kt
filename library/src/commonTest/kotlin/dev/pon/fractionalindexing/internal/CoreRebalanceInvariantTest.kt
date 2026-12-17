@@ -8,6 +8,13 @@ import kotlin.test.assertFailsWith
 
 class CoreRebalanceInvariantTest {
     @Test
+    fun distinctSplits_keepTheFirstValidOccurrenceInProposalOrder() {
+        assertEquals(listOf(3, 1, 4, 2), distinctSplits(1, 4, 3, 0, 3, 1, 4, 5, 2, 1))
+        assertEquals(listOf(0), distinctSplits(0, 0, 0, 0, -1, 0))
+        assertEquals(listOf(200, 199), distinctSplits(100, 200, 200, 199, 200))
+    }
+
+    @Test
     fun emptyCandidateAccumulator_isInternalStateFailure() {
         val lower = FractionalIndex.default()
         val upper = FractionalIndexGenerator.after(lower)
@@ -66,7 +73,7 @@ class CoreRebalanceInvariantTest {
     }
 
     @Test
-    fun cachedFallbackPlans_matchDirectSplitsForOddAndEvenCounts() {
+    fun fallbackPlans_matchDirectSplitsWithAndWithoutEndpoints() {
         val core = FractionalIndexGeneratorCore
         fun direct(count: Int, lower: FractionalIndex, upper: FractionalIndex): List<FractionalIndex> {
             if (count == 0) return emptyList()
@@ -83,14 +90,20 @@ class CoreRebalanceInvariantTest {
             }
         }
 
-        for ((a, b) in listOf("7f80" to "8080", "c0ffff80" to "c1000080")) {
+        for ((a, b) in listOf("7f80" to "8080", "c0ffff80" to "c1000080", "2080" to "c980")) {
             val lower = FractionalIndex.fromHexStringOrThrow(a)
             val upper = FractionalIndex.fromHexStringOrThrow(b)
             for (count in 0..33) {
+                val expected = direct(count, lower, upper)
                 assertEquals(
-                    direct(count, lower, upper),
+                    expected,
                     core.buildBalancedFallbackRebalance(count, lower, upper),
                     "count=$count bounds=($a, $b)",
+                )
+                assertEquals(
+                    listOf(lower) + expected + upper,
+                    core.buildBalancedFallbackRebalance(count, lower, upper, includeEndpoints = true),
+                    "count=$count including bounds=($a, $b)",
                 )
             }
         }
