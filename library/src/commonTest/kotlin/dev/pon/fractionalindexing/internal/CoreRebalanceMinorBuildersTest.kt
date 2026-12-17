@@ -8,13 +8,14 @@ import kotlin.test.assertTrue
 
 class CoreRebalanceMinorBuildersTest {
 
-    // ── buildPivotMinorWithAfterRank ────────────────────────────────────
+    // After ranks
 
     @Test
     fun afterRank_rank1_producesSingleSuffixByte() {
         // rank=1: suffixRepeatCount=0, terminalByte=0x81
         // result: [pivotByte, 0x81, 0x80]
-        val minor = buildPivotMinorWithAfterRank(
+        val minor = buildRankedMinor(
+            after = true,
             prefix = ubyteArrayOf(),
             prefixLength = 0,
             pivotByte = 0xA0u,
@@ -27,7 +28,8 @@ class CoreRebalanceMinorBuildersTest {
     fun afterRank_rank127_fillsFirstSuffixByteToMax() {
         // rank=127: suffixRepeatCount=0, terminalByte=0x80+127=0xFF
         // result: [pivotByte, 0xFF, 0x80]
-        val minor = buildPivotMinorWithAfterRank(
+        val minor = buildRankedMinor(
+            after = true,
             prefix = ubyteArrayOf(),
             prefixLength = 0,
             pivotByte = 0xA0u,
@@ -40,7 +42,8 @@ class CoreRebalanceMinorBuildersTest {
     fun afterRank_rank128_overflowsToSecondRepeatByte() {
         // rank=128: suffixRepeatCount=1, terminalByte=0x81
         // result: [pivotByte, 0xFF, 0x81, 0x80]
-        val minor = buildPivotMinorWithAfterRank(
+        val minor = buildRankedMinor(
+            after = true,
             prefix = ubyteArrayOf(),
             prefixLength = 0,
             pivotByte = 0xA0u,
@@ -53,7 +56,8 @@ class CoreRebalanceMinorBuildersTest {
     fun afterRank_rank254_fillsSecondRepeatByteToMax() {
         // rank=254: suffixRepeatCount=1, terminalByte=0x80+127=0xFF
         // result: [pivotByte, 0xFF, 0xFF, 0x80]
-        val minor = buildPivotMinorWithAfterRank(
+        val minor = buildRankedMinor(
+            after = true,
             prefix = ubyteArrayOf(),
             prefixLength = 0,
             pivotByte = 0xA0u,
@@ -66,7 +70,8 @@ class CoreRebalanceMinorBuildersTest {
     fun afterRank_rank255_overflowsToThirdRepeatByte() {
         // rank=255: suffixRepeatCount=2, terminalByte=0x81
         // result: [pivotByte, 0xFF, 0xFF, 0x81, 0x80]
-        val minor = buildPivotMinorWithAfterRank(
+        val minor = buildRankedMinor(
+            after = true,
             prefix = ubyteArrayOf(),
             prefixLength = 0,
             pivotByte = 0xA0u,
@@ -79,7 +84,8 @@ class CoreRebalanceMinorBuildersTest {
     fun afterRank_largeRank_producesCorrectRepeatAndTerminal() {
         // rank=508: suffixRepeatCount=(507)/127=3, remainder=507%127=126, terminalByte=0x80+127=0xFF
         // result: [pivotByte, 0xFF, 0xFF, 0xFF, 0xFF, 0x80]
-        val minor = buildPivotMinorWithAfterRank(
+        val minor = buildRankedMinor(
+            after = true,
             prefix = ubyteArrayOf(),
             prefixLength = 0,
             pivotByte = 0xA0u,
@@ -91,7 +97,8 @@ class CoreRebalanceMinorBuildersTest {
     @Test
     fun afterRank_withPrefix_prefixIsCopied() {
         val prefix = ubyteArrayOf(0x50u, 0x60u)
-        val minor = buildPivotMinorWithAfterRank(
+        val minor = buildRankedMinor(
+            after = true,
             prefix = prefix,
             prefixLength = 2,
             pivotByte = 0xA0u,
@@ -104,7 +111,8 @@ class CoreRebalanceMinorBuildersTest {
     fun afterRank_withLargeRankAndPrefix_producesCorrectLayout() {
         val prefix = ubyteArrayOf(0x50u)
         // rank=128: suffixRepeatCount=1, terminalByte=0x81
-        val minor = buildPivotMinorWithAfterRank(
+        val minor = buildRankedMinor(
+            after = true,
             prefix = prefix,
             prefixLength = 1,
             pivotByte = 0xA0u,
@@ -117,7 +125,8 @@ class CoreRebalanceMinorBuildersTest {
     fun afterRank_consecutiveRanks_areStrictlyIncreasing() {
         val ranks = listOf(1, 2, 126, 127, 128, 129, 254, 255, 256, 500)
         val minors = ranks.map { rank ->
-            buildPivotMinorWithAfterRank(
+            buildRankedMinor(
+                after = true,
                 prefix = ubyteArrayOf(),
                 prefixLength = 0,
                 pivotByte = 0xA0u,
@@ -135,7 +144,8 @@ class CoreRebalanceMinorBuildersTest {
     @Test
     fun afterRank_zeroRank_throws() {
         assertFailsWith<IllegalStateException> {
-            buildPivotMinorWithAfterRank(
+            buildRankedMinor(
+                after = true,
                 prefix = ubyteArrayOf(),
                 prefixLength = 0,
                 pivotByte = 0xA0u,
@@ -144,13 +154,14 @@ class CoreRebalanceMinorBuildersTest {
         }
     }
 
-    // ── buildPivotMinorWithBeforeRank ───────────────────────────────────
+    // Before ranks
 
     @Test
     fun beforeRank_rank1_producesSingleSuffixByte() {
         // rank=1: suffixRepeatCount=0, terminalByte=0x80-1=0x7F
         // result: [pivotByte, 0x7F, 0x80]
-        val minor = buildPivotMinorWithBeforeRank(
+        val minor = buildRankedMinor(
+            after = false,
             prefix = ubyteArrayOf(),
             prefixLength = 0,
             pivotByte = 0xA0u,
@@ -163,7 +174,8 @@ class CoreRebalanceMinorBuildersTest {
     fun beforeRank_rank128_fillsFirstSuffixByteToMin() {
         // rank=128: suffixRepeatCount=0, terminalByte=0x80-128=0x00
         // result: [pivotByte, 0x00, 0x80]
-        val minor = buildPivotMinorWithBeforeRank(
+        val minor = buildRankedMinor(
+            after = false,
             prefix = ubyteArrayOf(),
             prefixLength = 0,
             pivotByte = 0xA0u,
@@ -176,7 +188,8 @@ class CoreRebalanceMinorBuildersTest {
     fun beforeRank_rank129_overflowsToSecondRepeatByte() {
         // rank=129: suffixRepeatCount=1, terminalByte=0x7F
         // result: [pivotByte, 0x00, 0x7F, 0x80]
-        val minor = buildPivotMinorWithBeforeRank(
+        val minor = buildRankedMinor(
+            after = false,
             prefix = ubyteArrayOf(),
             prefixLength = 0,
             pivotByte = 0xA0u,
@@ -189,7 +202,8 @@ class CoreRebalanceMinorBuildersTest {
     fun beforeRank_rank256_fillsSecondRepeatByteToMin() {
         // rank=256: suffixRepeatCount=1, terminalByte=0x00
         // result: [pivotByte, 0x00, 0x00, 0x80]
-        val minor = buildPivotMinorWithBeforeRank(
+        val minor = buildRankedMinor(
+            after = false,
             prefix = ubyteArrayOf(),
             prefixLength = 0,
             pivotByte = 0xA0u,
@@ -202,7 +216,8 @@ class CoreRebalanceMinorBuildersTest {
     fun beforeRank_rank257_overflowsToThirdRepeatByte() {
         // rank=257: suffixRepeatCount=2, terminalByte=0x7F
         // result: [pivotByte, 0x00, 0x00, 0x7F, 0x80]
-        val minor = buildPivotMinorWithBeforeRank(
+        val minor = buildRankedMinor(
+            after = false,
             prefix = ubyteArrayOf(),
             prefixLength = 0,
             pivotByte = 0xA0u,
@@ -215,7 +230,8 @@ class CoreRebalanceMinorBuildersTest {
     fun beforeRank_largeRank_producesCorrectRepeatAndTerminal() {
         // rank=512: suffixRepeatCount=(511)/128=3, remainder=511%128=127, terminalByte=0x80-128=0x00
         // result: [pivotByte, 0x00, 0x00, 0x00, 0x00, 0x80]
-        val minor = buildPivotMinorWithBeforeRank(
+        val minor = buildRankedMinor(
+            after = false,
             prefix = ubyteArrayOf(),
             prefixLength = 0,
             pivotByte = 0xA0u,
@@ -227,7 +243,8 @@ class CoreRebalanceMinorBuildersTest {
     @Test
     fun beforeRank_withPrefix_prefixIsCopied() {
         val prefix = ubyteArrayOf(0x50u, 0x60u)
-        val minor = buildPivotMinorWithBeforeRank(
+        val minor = buildRankedMinor(
+            after = false,
             prefix = prefix,
             prefixLength = 2,
             pivotByte = 0xA0u,
@@ -240,7 +257,8 @@ class CoreRebalanceMinorBuildersTest {
     fun beforeRank_withLargeRankAndPrefix_producesCorrectLayout() {
         val prefix = ubyteArrayOf(0x50u)
         // rank=129: suffixRepeatCount=1, terminalByte=0x7F
-        val minor = buildPivotMinorWithBeforeRank(
+        val minor = buildRankedMinor(
+            after = false,
             prefix = prefix,
             prefixLength = 1,
             pivotByte = 0xA0u,
@@ -253,7 +271,8 @@ class CoreRebalanceMinorBuildersTest {
     fun beforeRank_consecutiveRanks_areStrictlyDecreasing() {
         val ranks = listOf(1, 2, 127, 128, 129, 130, 255, 256, 257, 500)
         val minors = ranks.map { rank ->
-            buildPivotMinorWithBeforeRank(
+            buildRankedMinor(
+                after = false,
                 prefix = ubyteArrayOf(),
                 prefixLength = 0,
                 pivotByte = 0xA0u,
@@ -271,7 +290,8 @@ class CoreRebalanceMinorBuildersTest {
     @Test
     fun beforeRank_zeroRank_throws() {
         assertFailsWith<IllegalStateException> {
-            buildPivotMinorWithBeforeRank(
+            buildRankedMinor(
+                after = false,
                 prefix = ubyteArrayOf(),
                 prefixLength = 0,
                 pivotByte = 0xA0u,
@@ -286,13 +306,15 @@ class CoreRebalanceMinorBuildersTest {
     fun afterAndBeforeRanks_allTerminateWithTerminator() {
         val ranks = listOf(1, 64, 127, 128, 255, 256, 500)
         for (rank in ranks) {
-            val after = buildPivotMinorWithAfterRank(
+            val after = buildRankedMinor(
+                after = true,
                 prefix = ubyteArrayOf(),
                 prefixLength = 0,
                 pivotByte = 0xA0u,
                 rank = rank,
             )
-            val before = buildPivotMinorWithBeforeRank(
+            val before = buildRankedMinor(
+                after = false,
                 prefix = ubyteArrayOf(),
                 prefixLength = 0,
                 pivotByte = 0xA0u,
@@ -315,7 +337,8 @@ class CoreRebalanceMinorBuildersTest {
         val pivotMinor = ubyteArrayOf(0xA0u, 0x80u)
         val ranks = listOf(1, 127, 128, 254, 255, 500)
         for (rank in ranks) {
-            val minor = buildPivotMinorWithAfterRank(
+            val minor = buildRankedMinor(
+                after = true,
                 prefix = ubyteArrayOf(),
                 prefixLength = 0,
                 pivotByte = 0xA0u,
@@ -334,7 +357,8 @@ class CoreRebalanceMinorBuildersTest {
         val pivotMinor = ubyteArrayOf(0xA0u, 0x80u)
         val ranks = listOf(1, 128, 129, 256, 257, 500)
         for (rank in ranks) {
-            val minor = buildPivotMinorWithBeforeRank(
+            val minor = buildRankedMinor(
+                after = false,
                 prefix = ubyteArrayOf(),
                 prefixLength = 0,
                 pivotByte = 0xA0u,

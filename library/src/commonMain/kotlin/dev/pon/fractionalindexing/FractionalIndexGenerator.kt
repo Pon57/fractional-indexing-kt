@@ -1,6 +1,7 @@
 package dev.pon.fractionalindexing
 
 import dev.pon.fractionalindexing.internal.FractionalIndexGeneratorCore
+import dev.pon.fractionalindexing.internal.rebalanceKeys
 
 /**
  * Generates new [FractionalIndex] keys relative to existing ones.
@@ -48,11 +49,10 @@ public object FractionalIndexGenerator {
         count: Int,
         lowerEndpoint: FractionalIndex?,
         upperEndpoint: FractionalIndex?,
-    ): Result<List<FractionalIndex>> = FractionalIndexGeneratorCore.rebalance(
-        count = count,
-        lowerEndpoint = lowerEndpoint,
-        upperEndpoint = upperEndpoint,
-    )
+    ): Result<List<FractionalIndex>> {
+        if (count == 0) return Result.success(emptyList())
+        return FractionalIndexGeneratorCore.rebalanceKeys(count, lowerEndpoint, upperEndpoint)
+    }
 
     /**
      * Rebalances a sequence of [count] keys around optional endpoints, throwing on invalid arguments.
@@ -68,9 +68,8 @@ public object FractionalIndexGenerator {
         count: Int,
         lowerEndpoint: FractionalIndex?,
         upperEndpoint: FractionalIndex?,
-    ): List<FractionalIndex> = FractionalIndexGeneratorCore.rebalanceOrThrow(
-        count = count,
-        lowerEndpoint = lowerEndpoint,
-        upperEndpoint = upperEndpoint,
-    )
+    ): List<FractionalIndex> {
+        if (count == 0) return emptyList()
+        return FractionalIndexGeneratorCore.rebalanceKeys(count, lowerEndpoint, upperEndpoint).getOrThrow()
+    }
 }

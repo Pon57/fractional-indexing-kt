@@ -1,128 +1,41 @@
 package dev.pon.fractionalindexing.internal
 
 import dev.pon.fractionalindexing.FractionalIndex
-import dev.pon.fractionalindexing.FractionalIndex.Companion.TERMINATOR
 
-internal fun FractionalIndexGeneratorCore.edgeInsert(
+internal fun FractionalIndexGeneratorCore.nonZeroEdge(index: FractionalIndex, forward: Boolean): FractionalIndex {
+    val minor = index.minor
+    val boundary = if (forward) MAX_MAJOR else MIN_MAJOR
+    if (index.major == boundary) {
+        val next = if (forward) afterMinor(minor) else beforeMinor(minor)
+        return index.withOwnedMinor(next)
+    }
+
+    val fallbackMajor = if (forward) index.major + 1 else index.major - 1
+    if (minor.size == 1) {
+        // Extending the terminator adds one byte. Keep it if the next major grows too.
+        return selectEdge(index, fallbackMajor, compactSize = 2) {
+            if (forward) afterMinor(minor) else beforeMinor(minor)
+        }
+    }
+
+    val pivot = if (forward) minor.incrementIndex(0) else minor.decrementIndex(0)
+    val current = minor[pivot].toInt()
+    val step = if (forward) minimalAfter(current) else minimalBefore(current)
+
+    return selectEdge(index, fallbackMajor, step.compactSizeOrNegative(pivot)) {
+        step.applyTo(minor, pivot)
+    }
+}
+
+internal inline fun FractionalIndexGeneratorCore.selectEdge(
     index: FractionalIndex,
-    minorStep: (UByteArray) -> UByteArray,
-    minorStepCompactSizeOrNegative: (UByteArray) -> Int,
-    boundaryMajor: Long,
-    fallbackDelta: Long,
-    overflowMessage: String,
+    fallbackMajor: Long,
+    compactSize: Int,
+    buildMinor: () -> UByteArray,
 ): FractionalIndex {
-    if (index.major == boundaryMajor) {
-        val sameMajorCandidate = minorStep(index.minor)
-        check(FractionalIndex.isEncodableMinorForMajor(index.major, sameMajorCandidate)) { overflowMessage }
-        return fractionalIndexFromOwnedMinor(major = index.major, minor = sameMajorCandidate)
+    val header = FractionalIndex.majorSize(fallbackMajor)
+    if (compactSize >= 0 && index.lengthWithMinor(compactSize) <= header + 1) {
+        return index.withOwnedMinor(buildMinor())
     }
-
-    val fallbackMajor = index.major + fallbackDelta
-    val fallbackMinor = DEFAULT_MINOR
-    val sameMajorMinorSize = minorStepCompactSizeOrNegative(index.minor)
-    if (sameMajorMinorSize < 0) {
-        return FractionalIndex.fromMajorMinor(major = fallbackMajor, minor = fallbackMinor)
-    }
-
-    val sameMajorLength = FractionalIndex.encodedLength(
-        major = index.major,
-        minorSize = sameMajorMinorSize,
-    )
-    val fallbackLength = FractionalIndex.encodedLength(
-        major = fallbackMajor,
-        minorSize = fallbackMinor.size,
-    )
-    return if (sameMajorLength <= fallbackLength) {
-        val sameMajorCandidate = minorStep(index.minor)
-        fractionalIndexFromOwnedMinor(major = index.major, minor = sameMajorCandidate)
-    } else {
-        FractionalIndex.fromMajorMinor(major = fallbackMajor, minor = fallbackMinor)
-    }
-}
-
-internal fun FractionalIndexGeneratorCore.beforeMinor(bytes: UByteArray): UByteArray {
-    for (i in bytes.indices) {
-        val current = bytes[i].toInt()
-
-        if (current > TERMINATOR_INT) {
-            return bytes.terminatedCopyOfRange(0, i)
-        }
-
-        if (current > 0) {
-            val out = bytes.terminatedCopyOfRange(0, i + 1)
-            out[i] = (current - 1).toUByte()
-            return out
-        }
-    }
-
-    error("Invalid fractional index: missing valid decrement point")
-}
-
-internal fun FractionalIndexGeneratorCore.beforeMinorSize(bytes: UByteArray): Int {
-    for (i in bytes.indices) {
-        val current = bytes[i].toInt()
-        if (current > TERMINATOR_INT) return i + 1
-        if (current > 0) return i + 2
-    }
-    error("Invalid fractional index: missing valid decrement point")
-}
-
-internal fun FractionalIndexGeneratorCore.afterMinor(bytes: UByteArray): UByteArray {
-    for (i in bytes.indices) {
-        val current = bytes[i].toInt()
-
-        if (current < TERMINATOR_INT) {
-            return bytes.terminatedCopyOfRange(0, i)
-        }
-
-        if (current < UBYTE_MAX_INT) {
-            val out = bytes.terminatedCopyOfRange(0, i + 1)
-            out[i] = (current + 1).toUByte()
-            return out
-        }
-    }
-
-    error("Invalid fractional index: missing valid increment point")
-}
-
-internal fun FractionalIndexGeneratorCore.afterMinorSize(bytes: UByteArray): Int {
-    for (i in bytes.indices) {
-        val current = bytes[i].toInt()
-        if (current < TERMINATOR_INT) return i + 1
-        if (current < UBYTE_MAX_INT) return i + 2
-    }
-    error("Invalid fractional index: missing valid increment point")
-}
-
-private fun isCompactFirstByte(value: Int): Boolean =
-    value in FractionalIndex.COMPACT_FIRST_MIN..FractionalIndex.COMPACT_FIRST_MAX
-
-internal fun FractionalIndexGeneratorCore.afterMinorCompactSizeOrNegative(bytes: UByteArray): Int {
-    for (i in bytes.indices) {
-        val current = bytes[i].toInt()
-        if (current < TERMINATOR_INT) {
-            val firstByte = if (i == 0) TERMINATOR_INT else bytes[0].toInt()
-            return if (isCompactFirstByte(firstByte)) i + 1 else -1
-        }
-        if (current < UBYTE_MAX_INT) {
-            val firstByte = if (i == 0) current + 1 else bytes[0].toInt()
-            return if (isCompactFirstByte(firstByte)) i + 2 else -1
-        }
-    }
-    error("Invalid fractional index: missing valid increment point")
-}
-
-internal fun FractionalIndexGeneratorCore.beforeMinorCompactSizeOrNegative(bytes: UByteArray): Int {
-    for (i in bytes.indices) {
-        val current = bytes[i].toInt()
-        if (current > TERMINATOR_INT) {
-            val firstByte = if (i == 0) TERMINATOR_INT else bytes[0].toInt()
-            return if (isCompactFirstByte(firstByte)) i + 1 else -1
-        }
-        if (current > 0) {
-            val firstByte = if (i == 0) current - 1 else bytes[0].toInt()
-            return if (isCompactFirstByte(firstByte)) i + 2 else -1
-        }
-    }
-    error("Invalid fractional index: missing valid decrement point")
+    return FractionalIndex.fromMajor(fallbackMajor, header)
 }

@@ -2,68 +2,92 @@ package dev.pon.fractionalindexing.internal
 
 import dev.pon.fractionalindexing.FractionalIndex
 
-private data class FallbackState(
-    val count: Int,
-    val lower: FractionalIndex,
-    val upper: FractionalIndex,
-)
-
 internal fun FractionalIndexGeneratorCore.buildBalancedFallbackRebalance(
     count: Int,
     lowerExclusive: FractionalIndex,
     upperExclusive: FractionalIndex,
+    includeEndpoints: Boolean = false,
 ): List<FractionalIndex> {
-    val cache = HashMap<FallbackState, FallbackPlan>()
-
-    fun build(remaining: Int, lower: FractionalIndex, upper: FractionalIndex): FallbackPlan? {
-        if (remaining == 0) return null
-        return cache.getOrPut(FallbackState(remaining, lower, upper)) {
-            val center = betweenOrThrow(lower, upper)
-            if (remaining == 1) return@getOrPut FallbackPlan(null, center, null)
-
-            val half = remaining / 2
-            val left = build(half, lower, center)
-            val right = build(half, center, upper)
-            if (remaining % 2 != 0) return@getOrPut FallbackPlan(left, center, right)
-
-            // For an even count, omit the center first, then replace one key on either side.
-            val candidates = FallbackCandidates(lower, upper)
-            val gaps = candidates.gapLengths
-            candidates.consider(FallbackPlan(left, null, right, gaps))
-            candidates.consider(FallbackPlan(left, center, build(half - 1, center, upper), gaps))
-            candidates.consider(FallbackPlan(build(half - 1, lower, center), center, right, gaps))
-            candidates.bestOrThrow()
-        }
+    if (count == 0) return if (includeEndpoints) listOf(lowerExclusive, upperExclusive) else emptyList()
+    if (count == 1) {
+        val key = betweenOrdered(lowerExclusive, upperExclusive)
+        return if (includeEndpoints) listOf(lowerExclusive, key, upperExclusive) else listOf(key)
     }
-
-    val plan = build(count, lowerExclusive, upperExclusive)
-    // Release losing plans before flattening the winner.
-    cache.clear()
-    return ArrayList<FractionalIndex>(count).apply {
-        plan?.appendTo(this)
-        check(size == count) { "fallback plan count must match requested count" }
+    val plan = FallbackRange(lowerExclusive, upperExclusive, count).full
+    return buildKeyRange(count, lowerExclusive, upperExclusive, includeEndpoints) { keys, start ->
+        check(plan.writeTo(keys, start) == start + count) { "fallback plan count must match requested count" }
     }
 }
 
-// A nonempty subtree stores the lengths of its keys and internal gaps. A missing child
-// contributes no keys or gaps. Only the joins between the parts need new measurements.
+// A parent requests only n or n - 1 keys from a child. Compute both
+// together when needed, sharing the same center and child plans.
+private class FallbackRange(
+    lower: FractionalIndex,
+    upper: FractionalIndex,
+    count: Int,
+    needShorter: Boolean = false,
+) {
+    val full: FallbackPlan
+    val shorter: FallbackPlan?
+
+    init {
+        val center = FractionalIndexGeneratorCore.betweenOrdered(lower, upper)
+        val half = count / 2
+        val even = count % 2 == 0
+        val needEvenPlan = even || needShorter
+        val left = if (half > 0) FallbackRange(lower, center, half, needEvenPlan) else null
+        val right = if (half > 0) FallbackRange(center, upper, half, needEvenPlan) else null
+
+        // The even plan omits the center first, then replaces a key on either side.
+        val evenPlan = if (needEvenPlan && left != null && right != null) {
+            val omitted = FallbackPlan(lower, upper, left.full, null, right.full)
+            val shorterRight = FallbackPlan(lower, upper, left.full, center, right.shorter)
+            val shorterLeft = FallbackPlan(lower, upper, left.shorter, center, right.full)
+            val best = if (shorterRight < omitted) shorterRight else omitted
+            if (shorterLeft < best) shorterLeft else best
+        } else null
+
+        if (even) {
+            full = checkNotNull(evenPlan)
+            shorter = if (needShorter) FallbackPlan(lower, upper, left?.shorter, center, right?.shorter) else null
+        } else {
+            full = FallbackPlan(lower, upper, left?.full, center, right?.full)
+            shorter = evenPlan
+        }
+    }
+}
+
+// A child always has the same endpoints. When its parent includes the center,
+// the child's two outer gaps become an outer gap and an internal join.
 private class FallbackPlan(
+    lower: FractionalIndex,
+    upper: FractionalIndex,
     private val left: FallbackPlan?,
     private val center: FractionalIndex?,
     private val right: FallbackPlan?,
-    gapLengths: MutableMap<RebalanceGapKey, Int>? = null,
 ) {
     val first: FractionalIndex = left?.first ?: checkNotNull(center)
     val last: FractionalIndex = right?.last ?: checkNotNull(center)
+    val leading: Int = left?.leading ?: gap(lower, first)
+    val trailing: Int = right?.trailing ?: gap(last, upper)
     val maxLength: Int = maxOf(left?.maxLength ?: 0, center?.encodedLength ?: 0, right?.maxLength ?: 0)
     val totalLength: Long = (left?.totalLength ?: 0L) + (center?.encodedLength ?: 0) + (right?.totalLength ?: 0L)
-    val internalNextMaxLength: Int
-    val internalNextTotalLength: Long
+    private val internalNextMaxLength: Int
+    private val internalNextTotalLength: Long
+    val nextMaxLength: Int get() = maxOf(internalNextMaxLength, leading, trailing)
+    val nextTotalLength: Long get() = internalNextTotalLength + leading + trailing
 
     init {
-        // Without a center the only new gap runs directly from left to right.
-        val leftGap = gapLengthOrZero(left?.last, center, gapLengths)
-        val rightGap = gapLengthOrZero(center ?: left?.last, right?.first, gapLengths)
+        val leftGap: Int
+        val rightGap: Int
+        if (center == null) {
+            // Omitting the center replaces both child boundaries with a single join.
+            leftGap = gap(checkNotNull(left).last, checkNotNull(right).first)
+            rightGap = 0
+        } else {
+            leftGap = left?.trailing ?: 0
+            rightGap = right?.leading ?: 0
+        }
         internalNextMaxLength = maxOf(
             left?.internalNextMaxLength ?: 0,
             right?.internalNextMaxLength ?: 0,
@@ -73,36 +97,18 @@ private class FallbackPlan(
             (right?.internalNextTotalLength ?: 0L) + leftGap + rightGap
     }
 
-    fun appendTo(destination: MutableList<FractionalIndex>) {
-        left?.appendTo(destination)
-        if (center != null) destination.add(center)
-        right?.appendTo(destination)
+    operator fun compareTo(other: FallbackPlan): Int = compareProfiles(
+        maxLength, other.maxLength, totalLength, other.totalLength,
+    ) {
+        compareLengthTotals(nextMaxLength, other.nextMaxLength, nextTotalLength, other.nextTotalLength)
     }
-}
 
-private fun gapLengthOrZero(
-    lower: FractionalIndex?,
-    upper: FractionalIndex?,
-    gapLengths: MutableMap<RebalanceGapKey, Int>?,
-): Int = when {
-    lower == null || upper == null -> 0
-    gapLengths == null -> FractionalIndexGeneratorCore.betweenOrThrow(lower, upper).encodedLength
-    else -> FractionalIndexGeneratorCore.immediateBetweenLength(lower, upper, gapLengths)
-}
+    private fun gap(a: FractionalIndex, b: FractionalIndex): Int =
+        FractionalIndexGeneratorCore.lengthBetweenOrdered(a, b)
 
-private class FallbackCandidates(
-    lower: FractionalIndex,
-    upper: FractionalIndex,
-) : RebalanceCandidates<FallbackPlan>(lower, upper) {
-    override fun score(candidate: FallbackPlan): RebalanceProfileScore {
-        // The two outer gaps depend on the current bounds, not just the subtree.
-        val leading = FractionalIndexGeneratorCore.immediateBetweenLength(lower, candidate.first, gapLengths)
-        val trailing = FractionalIndexGeneratorCore.immediateBetweenLength(candidate.last, upper, gapLengths)
-        return RebalanceProfileScore(
-            maxLength = candidate.maxLength,
-            totalLength = candidate.totalLength,
-            nextMaxLength = maxOf(candidate.internalNextMaxLength, leading, trailing),
-            nextTotalLength = candidate.internalNextTotalLength + leading + trailing,
-        )
+    fun writeTo(keys: Array<FractionalIndex?>, start: Int): Int {
+        var i = left?.writeTo(keys, start) ?: start
+        if (center != null) keys[i++] = center
+        return right?.writeTo(keys, i) ?: i
     }
 }

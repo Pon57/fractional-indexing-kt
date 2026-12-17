@@ -9,9 +9,6 @@ internal fun FractionalIndexGeneratorCore.rebalanceAcrossMinorGapOrNull(
 ): List<FractionalIndex>? = bestRebalanceCandidateOrNull(window.lower, window.upper) {
     consider(window.evenlySpacedOrNull(count))
     consider(rebalanceAroundTerminatorMinorPivotOrNull(count, window, depth))
-    if (bestOrNull() != null && count <= RebalanceThresholds.MINOR_GAP_BALANCED_CANDIDATE) {
-        consider(buildBalancedFallbackRebalance(count, window.lower, window.upper))
-    }
 }
 
 private fun FractionalIndexGeneratorCore.rebalanceAroundTerminatorMinorPivotOrNull(
@@ -25,7 +22,7 @@ private fun FractionalIndexGeneratorCore.rebalanceAroundTerminatorMinorPivotOrNu
     // The compact successor of the default key adds a slot beyond the byte gap.
     val extra = if (pivot == DEFAULT_INDEX && after(pivot) < window.upper) 1uL else 0uL
     val exhaustive = count <= RebalanceThresholds.TERMINATOR_PIVOT_SPLIT_CANDIDATE
-    val best = chooseBestFixedPivotCandidateOrNull(
+    return chooseBestFixedPivotCandidateOrNull(
         count = count,
         lowerExclusive = window.lower,
         pivot = pivot,
@@ -35,6 +32,4 @@ private fun FractionalIndexGeneratorCore.rebalanceAroundTerminatorMinorPivotOrNu
         depth = depth,
         exhaustive = exhaustive,
     )
-    if (!exhaustive) return best
-    return bestWithBalancedFallback(count, window.lower, window.upper, best)
 }

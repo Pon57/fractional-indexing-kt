@@ -17,8 +17,19 @@ public class FractionalIndex private constructor(
     internal val minor: UByteArray,
 ) : Comparable<FractionalIndex> {
     @Volatile
-    private var cachedHashCode: Long = UNCOMPUTED_HASH_CODE
+    private var cachedHashCode: Long = 0L
     internal val encodedLength: Int get() = unsafeRawBytes.size
+
+    // The generated minor belongs to this major. Only its suffix changes,
+    // so reuse the encoded header, including the sign and width.
+    internal fun withOwnedMinor(bytes: UByteArray): FractionalIndex {
+        if (major == 0L) return fromCompactMinorUnsafe(bytes)
+        val header = encodedLength - minor.size
+        val raw = UByteArray(header + bytes.size)
+        unsafeRawBytes.copyInto(raw, endIndex = header)
+        bytes.copyInto(raw, destinationOffset = header)
+        return FractionalIndex(raw, major, bytes)
+    }
 
     /**
      * Returns a defensive copy of the raw bytes backing this index.
@@ -97,10 +108,12 @@ public class FractionalIndex private constructor(
 
     override fun hashCode(): Int {
         val cached = cachedHashCode
-        if (cached != UNCOMPUTED_HASH_CODE) return cached.toInt()
+        if (cached != 0L) return cached.toInt()
 
         val computed = unsafeRawBytes.contentHashCode()
-        cachedHashCode = computed.toLong()
+        // Keep the JVM's zero-initialized field until the first lookup. A cached
+        // zero uses the bit just above the Int range, so toInt() still returns zero.
+        cachedHashCode = if (computed == 0) 1L shl Int.SIZE_BITS else computed.toLong()
         return computed
     }
 
@@ -109,7 +122,6 @@ public class FractionalIndex private constructor(
 
         private const val INVALID_FORMAT_MESSAGE = "invalid fractional index format"
         private const val EMPTY_INDEX_MESSAGE = "FractionalIndex must not be empty"
-        private const val UNCOMPUTED_HASH_CODE: Long = Long.MIN_VALUE
 
         // First-byte encoding layout:
         //   0x00..0x3F  negative major (long / medium / short tiers)
@@ -263,7 +275,7 @@ public class FractionalIndex private constructor(
             fromRawBytes(codec.decode(base64).asUByteArray())
 
         internal fun fromMajorMinor(major: Long, minor: UByteArray): FractionalIndex {
-            check(minor.isNotEmpty() && minor.last() == TERMINATOR) { INVALID_FORMAT_MESSAGE }
+            check(minor.size > 0 && minor[minor.size - 1] == TERMINATOR) { INVALID_FORMAT_MESSAGE }
 
             if (major == 0L) {
                 check(isCompactMinor(minor)) { INVALID_FORMAT_MESSAGE }
@@ -271,32 +283,65 @@ public class FractionalIndex private constructor(
                 return FractionalIndex(rawBytes, 0L, rawBytes)
             }
 
-            if (major > 0L) {
-                return encodePositive(major = major, minor = minor)
-            }
-
-            return encodeNegative(major = major, minor = minor)
+            return encode(major, minor, majorSize(major))
         }
 
-        // Caller transfers ownership of [minor]; this path intentionally skips a defensive copy.
-        internal fun fromCompactMinorUnsafe(minor: UByteArray): FractionalIndex {
-            check(isCompactMinor(minor)) { INVALID_FORMAT_MESSAGE }
-            return FractionalIndex(minor, 0L, minor)
-        }
+        private val rootMinor = ubyteArrayOf(TERMINATOR)
 
-        internal fun encodedLength(major: Long, minorSize: Int): Int {
-            check(major != Long.MIN_VALUE) { INVALID_FORMAT_MESSAGE }
-            if (major == 0L) {
-                return minorSize
+        // Edge insertion can reuse the header size computed to compare candidates.
+        internal fun fromMajor(major: Long, header: Int = majorSize(major)): FractionalIndex =
+            encode(major, rootMinor, header)
+
+        private fun encode(major: Long, minor: UByteArray, header: Int): FractionalIndex {
+            val out = UByteArray(header + minor.size)
+            // A negative major complements every byte of its positive counterpart.
+            val mask = if (major < 0L) -1 else 0
+            val magnitude = if (major < 0L) -major else major
+            when (header) {
+                0 -> Unit
+                1 -> out[0] = ((POSITIVE_SHORT_MIN_TAG + magnitude.toInt() - 1) xor mask).toUByte()
+                2 -> {
+                    val offset = magnitude.toInt() - SHORT_MAJOR_MAX.toInt() - 1
+                    out[0] = ((POSITIVE_MEDIUM_MIN_TAG + offset / 256) xor mask).toUByte()
+                    out[1] = (offset xor mask).toUByte()
+                }
+                else -> {
+                    val length = header - 1
+                    out[0] = ((POSITIVE_LONG_MIN_TAG + length - 2) xor mask).toUByte()
+                    // Every long-form major has at least two payload bytes.
+                    val low = magnitude.toInt() xor mask
+                    out[length] = low.toUByte()
+                    out[length - 1] = (low ushr 8).toUByte()
+                    var payload = (magnitude xor mask.toLong()) ushr 16
+                    for (i in length - 2 downTo 1) {
+                        out[i] = payload.toUByte()
+                        payload = payload ushr 8
+                    }
+                }
             }
-
-            val magnitude = if (major > 0L) major else -major
-            return if (magnitude <= SHORT_MAJOR_MAX) {
-                1 + minorSize
-            } else if (magnitude <= MEDIUM_MAJOR_MAX) {
-                2 + minorSize
+            if (minor.size == 1) {
+                out[header] = TERMINATOR
             } else {
-                1 + unsignedMagnitudeByteLength(magnitude) + minorSize
+                // The byte views share storage and keep the copy result unboxed on the JVM.
+                minor.asByteArray().copyInto(out.asByteArray(), destinationOffset = header)
+            }
+            return FractionalIndex(out, major, minor)
+        }
+
+        // The caller owns the array and must already have established that it is compact.
+        internal fun fromCompactMinorUnsafe(minor: UByteArray): FractionalIndex =
+            FractionalIndex(minor, 0L, minor)
+
+        internal fun encodedLength(major: Long, minorSize: Int): Int = majorSize(major) + minorSize
+
+        internal fun majorSize(major: Long): Int {
+            check(major != Long.MIN_VALUE) { INVALID_FORMAT_MESSAGE }
+            val magnitude = if (major < 0L) -major else major
+            return when {
+                magnitude == 0L -> 0
+                magnitude <= SHORT_MAJOR_MAX -> 1
+                magnitude <= MEDIUM_MAJOR_MAX -> 2
+                else -> 1 + unsignedMagnitudeByteLength(magnitude)
             }
         }
 
@@ -313,8 +358,8 @@ public class FractionalIndex private constructor(
         internal fun isCompactMinor(minor: UByteArray): Boolean {
             // Calling isNotEmpty() here boxes the UByteArray as a Collection on the JVM.
             return minor.size > 0 &&
-                minor.last() == TERMINATOR &&
-                isCompactFirstByte(minor.first())
+                minor[minor.size - 1] == TERMINATOR &&
+                isCompactFirstByte(minor[0])
         }
 
         private fun fromRawBytes(rawBytes: UByteArray): FractionalIndex {
@@ -426,96 +471,13 @@ public class FractionalIndex private constructor(
             }
         }
 
-        private fun encodePositive(major: Long, minor: UByteArray): FractionalIndex {
-            check(major > 0L) { INVALID_FORMAT_MESSAGE }
-            if (major <= SHORT_MAJOR_MAX) {
-                val out = UByteArray(1 + minor.size)
-                out[0] = (POSITIVE_SHORT_MIN_TAG + major.toInt() - 1).toUByte()
-                minor.copyInto(out, destinationOffset = 1)
-                return FractionalIndex(out, major, minor)
-            }
-
-            if (major <= MEDIUM_MAJOR_MAX) {
-                val offset = (major - (SHORT_MAJOR_MAX + 1L)).toInt()
-                val group = offset / 256
-                val remainder = offset % 256
-
-                val out = UByteArray(2 + minor.size)
-                out[0] = (POSITIVE_MEDIUM_MIN_TAG + group).toUByte()
-                out[1] = remainder.toUByte()
-                minor.copyInto(out, destinationOffset = 2)
-                return FractionalIndex(out, major, minor)
-            }
-
-            val payload = encodeUnsignedMagnitude(major)
-            check(payload.size in 2..EXTENDED_MAJOR_MAX_LENGTH) { INVALID_FORMAT_MESSAGE }
-            val out = UByteArray(1 + payload.size + minor.size)
-            out[0] = (POSITIVE_LONG_MIN_TAG + payload.size - 2).toUByte()
-            payload.copyInto(out, destinationOffset = 1)
-            minor.copyInto(out, destinationOffset = 1 + payload.size)
-            return FractionalIndex(out, major, minor)
-        }
-
-        private fun encodeNegative(major: Long, minor: UByteArray): FractionalIndex {
-            check(major != Long.MIN_VALUE && major < 0L) { INVALID_FORMAT_MESSAGE }
-            val magnitude = -major
-            if (magnitude <= SHORT_MAJOR_MAX) {
-                val out = UByteArray(1 + minor.size)
-                out[0] = ((NEGATIVE_SHORT_MAX_TAG + 1) - magnitude.toInt()).toUByte()
-                minor.copyInto(out, destinationOffset = 1)
-                return FractionalIndex(out, major, minor)
-            }
-
-            if (magnitude <= MEDIUM_MAJOR_MAX) {
-                val offset = (magnitude - (SHORT_MAJOR_MAX + 1L)).toInt()
-                val group = offset / 256
-                val remainder = offset % 256
-
-                val out = UByteArray(2 + minor.size)
-                out[0] = (NEGATIVE_MEDIUM_MAX_TAG - group).toUByte()
-                out[1] = (UByte.MAX_VALUE.toInt() - remainder).toUByte()
-                minor.copyInto(out, destinationOffset = 2)
-                return FractionalIndex(out, major, minor)
-            }
-
-            val payload = encodeUnsignedMagnitude(magnitude)
-            check(payload.size in 2..EXTENDED_MAJOR_MAX_LENGTH) { INVALID_FORMAT_MESSAGE }
-            val complemented = complementBytes(payload)
-            val out = UByteArray(1 + complemented.size + minor.size)
-            out[0] = (EXTENDED_MAJOR_MAX_LENGTH - complemented.size).toUByte()
-            complemented.copyInto(out, destinationOffset = 1)
-            minor.copyInto(out, destinationOffset = 1 + complemented.size)
-            return FractionalIndex(out, major, minor)
-        }
-
         private fun isCompactFirstByte(byte: UByte): Boolean {
             val value = byte.toInt()
             return value in COMPACT_FIRST_MIN..COMPACT_FIRST_MAX
         }
 
-        private fun unsignedMagnitudeByteLength(value: Long): Int {
-            check(value > 0L) { INVALID_FORMAT_MESSAGE }
-            var current = value
-            var count = 0
-            do {
-                count++
-                current = current ushr 8
-            } while (current != 0L)
-            return count
-        }
-
-        private fun encodeUnsignedMagnitude(value: Long): UByteArray {
-            check(value > 0L) { INVALID_FORMAT_MESSAGE }
-            var current = value
-            val length = unsignedMagnitudeByteLength(value)
-            val bytes = UByteArray(length)
-
-            for (i in length - 1 downTo 0) {
-                bytes[i] = current.toUByte()
-                current = current ushr 8
-            }
-            return bytes
-        }
+        private fun unsignedMagnitudeByteLength(value: Long): Int =
+            Long.SIZE_BYTES - value.countLeadingZeroBits() / Byte.SIZE_BITS
 
         private fun decodeUnsignedMagnitude(bytes: UByteArray): Long {
             check(bytes.isNotEmpty()) { INVALID_FORMAT_MESSAGE }

@@ -60,7 +60,9 @@ private fun candidateLeftCountsOrNull(
     if (!includePivot) return listOf(half.coerceIn(minLeft, maxLeft))
 
     val preferred = proportionalLeftCount(total, leftAvailable, totalAvailable).coerceIn(minLeft, maxLeft)
-    return linkedSetOf(
+    return distinctSplits(
+        minLeft,
+        maxLeft,
         preferred,
         half,
         (distributedCount + 1) / 2,
@@ -70,8 +72,14 @@ private fun candidateLeftCountsOrNull(
         maxLeft,
         0,
         distributedCount,
-    ).filter { it in minLeft..maxLeft }
+    )
 }
+
+// At most nine proposed splits. Preserve their order without a hash table.
+internal fun distinctSplits(min: Int, max: Int, vararg proposals: Int): List<Int> =
+    ArrayList<Int>(proposals.size).apply {
+        for (split in proposals) if (split in min..max && split !in this) add(split)
+    }
 
 private fun proportionalLeftCount(total: ULong, leftAvailable: ULong, totalAvailable: ULong): Int {
     if (total == 0uL) return 0
@@ -123,11 +131,11 @@ internal fun FractionalIndexGeneratorCore.buildFixedPivotRebalanceCandidate(
 
     val generated = ArrayList<FractionalIndex>(leftCount + rightCount + if (includePivot) 1 else 0)
     if (leftCount > 0) {
-        generated.addAll(rebalanceWithinExclusiveBounds(leftCount, lowerExclusive, pivot, depth + 1))
+        generated.addAll(rebalanceRange(leftCount, lowerExclusive, pivot, depth + 1))
     }
     if (includePivot) generated.add(pivot)
     if (rightCount > 0) {
-        generated.addAll(rebalanceWithinExclusiveBounds(rightCount, pivot, upperExclusive, depth + 1))
+        generated.addAll(rebalanceRange(rightCount, pivot, upperExclusive, depth + 1))
     }
     return generated
 }

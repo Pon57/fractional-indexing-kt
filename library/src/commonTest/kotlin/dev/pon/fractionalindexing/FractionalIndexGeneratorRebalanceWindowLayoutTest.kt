@@ -46,6 +46,26 @@ class FractionalIndexGeneratorRebalanceWindowLayoutTest {
     }
 
     @Test
+    fun rebalance_directPivot_includesEndpointsOnceAndProducesDecodableKeys() {
+        for ((a, b) in listOf("4080" to "4280", "bd80" to "bf80", "7fa080" to "7fa280", "c07f80" to "c08180")) {
+            val lower = FractionalIndex.fromHexStringOrThrow(a)
+            val upper = FractionalIndex.fromHexStringOrThrow(b)
+            for (count in listOf(35, 36, 259, 260)) {
+                val keys = FractionalIndexGenerator.rebalanceOrThrow(count, lower, upper)
+                assertEquals(count, keys.size)
+                assertEquals(lower, keys.first())
+                assertEquals(upper, keys.last())
+                assertStrictlySorted(keys)
+                for (key in keys) {
+                    val decoded = FractionalIndex.fromByteArrayOrThrow(key.toByteArray())
+                    assertEquals(lower.major, decoded.major)
+                    assertEquals(key, decoded)
+                }
+            }
+        }
+    }
+
+    @Test
     fun rebalance_withBothEndpoints_includesEndpointsAndKeepsOrder() {
         val lower = FractionalIndex.default().before()
         val upper = FractionalIndex.default().after()

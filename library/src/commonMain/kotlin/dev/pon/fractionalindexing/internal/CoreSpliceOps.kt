@@ -1,221 +1,87 @@
 package dev.pon.fractionalindexing.internal
 
+import dev.pon.fractionalindexing.FractionalIndex
 import dev.pon.fractionalindexing.FractionalIndex.Companion.TERMINATOR
+import kotlin.jvm.JvmInline
 
-internal fun FractionalIndexGeneratorCore.spliceBeforeMinimal(
-    source: UByteArray,
-    prefixEndExclusive: Int,
-    tailStart: Int,
-): UByteArray {
-    for (index in tailStart until source.size) {
-        val current = source[index].toInt()
+// The unchanged prefix is followed by either a single terminator or a byte
+// and a terminator. A literal 0x80 byte must remain distinct from stopping.
+@JvmInline
+internal value class MinorStep(private val digit: Int) {
+    val endsAtPivot: Boolean get() = digit == END.digit
+    val value: Int get() = if (endsAtPivot) TERMINATOR.toInt() else digit
+    fun size(pivot: Int): Int = pivot + if (endsAtPivot) 1 else 2
+    fun applyTo(source: UByteArray, pivot: Int): UByteArray = source.withTerminatedByte(pivot, value, size(pivot))
 
-        if (current > TERMINATOR_INT) {
-            return buildSplicedCopy(
-                source = source,
-                prefixEndExclusive = prefixEndExclusive,
-                tailStart = tailStart,
-                tailCopyLength = index - tailStart,
-            )
-        }
-
-        if (current > 0) {
-            return buildSplicedModified(
-                source = source,
-                prefixEndExclusive = prefixEndExclusive,
-                tailStart = tailStart,
-                tailCopyLength = (index - tailStart) + 1,
-                modifiedTailIndex = index - tailStart,
-                modifiedValue = (current - 1).toUByte(),
-            )
+    fun compactSizeOrNegative(pivot: Int): Int {
+        // Any skipped byte is 0x00 or 0xff, outside the compact range.
+        return if (pivot == 0 && value in FractionalIndex.COMPACT_FIRST_MIN..FractionalIndex.COMPACT_FIRST_MAX) {
+            size(pivot)
+        } else {
+            -1
         }
     }
 
+    companion object {
+        val END = MinorStep(-1)
+    }
+}
+
+internal fun FractionalIndexGeneratorCore.minimalBefore(current: Int): MinorStep =
+    if (current > TERMINATOR_INT) MinorStep.END else MinorStep(current - 1)
+
+internal fun FractionalIndexGeneratorCore.minimalAfter(current: Int): MinorStep =
+    if (current < TERMINATOR_INT) MinorStep.END else MinorStep(current + 1)
+
+internal fun FractionalIndexGeneratorCore.spreadBefore(current: Int): MinorStep {
+    val lower = if (current > TERMINATOR_INT) TERMINATOR_INT else 0
+    return MinorStep(lower + (current - lower) / 2)
+}
+
+internal fun FractionalIndexGeneratorCore.spreadAfter(current: Int): MinorStep {
+    val upper = if (current < TERMINATOR_INT) TERMINATOR_INT else UBYTE_MAX_INT
+    return MinorStep(current + maxOf(1, (upper - current) / 2))
+}
+
+internal fun FractionalIndexGeneratorCore.beforeMinor(bytes: UByteArray, start: Int = 0): UByteArray {
+    val pivot = bytes.decrementIndex(start)
+    return minimalBefore(bytes[pivot].toInt()).applyTo(bytes, pivot)
+}
+
+internal fun FractionalIndexGeneratorCore.afterMinor(bytes: UByteArray, start: Int = 0): UByteArray {
+    val pivot = bytes.incrementIndex(start)
+    return minimalAfter(bytes[pivot].toInt()).applyTo(bytes, pivot)
+}
+
+internal fun FractionalIndexGeneratorCore.beforeMinorSize(bytes: UByteArray, start: Int): Int {
+    val pivot = bytes.decrementIndex(start)
+    return minimalBefore(bytes[pivot].toInt()).size(pivot)
+}
+
+internal fun FractionalIndexGeneratorCore.afterMinorSize(bytes: UByteArray, start: Int): Int {
+    val pivot = bytes.incrementIndex(start)
+    return minimalAfter(bytes[pivot].toInt()).size(pivot)
+}
+
+internal fun UByteArray.decrementIndex(start: Int): Int {
+    for (i in start until size) if (this[i] != UByte.MIN_VALUE) return i
     error("Invalid fractional index: missing valid decrement point")
 }
 
-internal fun FractionalIndexGeneratorCore.spliceBeforeMinimalSize(
-    source: UByteArray,
-    tailStart: Int,
-): Int {
-    for (index in tailStart until source.size) {
-        val current = source[index].toInt()
-        if (current > TERMINATOR_INT) return index + 1
-        if (current > 0) return index + 2
-    }
-    error("Invalid fractional index: missing valid decrement point")
-}
-
-internal fun FractionalIndexGeneratorCore.spliceAfterMinimal(
-    source: UByteArray,
-    prefixEndExclusive: Int,
-    tailStart: Int,
-): UByteArray {
-    for (index in tailStart until source.size) {
-        val current = source[index].toInt()
-
-        if (current < TERMINATOR_INT) {
-            return buildSplicedCopy(
-                source = source,
-                prefixEndExclusive = prefixEndExclusive,
-                tailStart = tailStart,
-                tailCopyLength = index - tailStart,
-            )
-        }
-
-        if (current < UBYTE_MAX_INT) {
-            return buildSplicedModified(
-                source = source,
-                prefixEndExclusive = prefixEndExclusive,
-                tailStart = tailStart,
-                tailCopyLength = (index - tailStart) + 1,
-                modifiedTailIndex = index - tailStart,
-                modifiedValue = (current + 1).toUByte(),
-            )
-        }
-    }
-
+internal fun UByteArray.incrementIndex(start: Int): Int {
+    for (i in start until size) if (this[i] != UByte.MAX_VALUE) return i
     error("Invalid fractional index: missing valid increment point")
 }
 
-internal fun FractionalIndexGeneratorCore.spliceAfterMinimalSize(
-    source: UByteArray,
-    tailStart: Int,
-): Int {
-    for (index in tailStart until source.size) {
-        val current = source[index].toInt()
-        if (current < TERMINATOR_INT) return index + 1
-        if (current < UBYTE_MAX_INT) return index + 2
+// The terminator may replace the changed byte, immediately follow it,
+// or leave room for a ranked suffix in the new array.
+internal fun UByteArray.withTerminatedByte(index: Int, value: Int, size: Int = index + 2): UByteArray {
+    val out = UByteArray(size)
+    when {
+        index == 1 -> out[0] = this[0]
+        index > 1 -> copyInto(out, endIndex = index)
     }
-    error("Invalid fractional index: missing valid increment point")
-}
-
-internal fun FractionalIndexGeneratorCore.spliceBeforeSpread(
-    source: UByteArray,
-    prefixEndExclusive: Int,
-    tailStart: Int,
-): UByteArray {
-    for (index in tailStart until source.size) {
-        val current = source[index].toInt()
-
-        if (current > TERMINATOR_INT) {
-            val target = TERMINATOR_INT + ((current - TERMINATOR_INT) / 2)
-            return buildSplicedModified(
-                source = source,
-                prefixEndExclusive = prefixEndExclusive,
-                tailStart = tailStart,
-                tailCopyLength = (index - tailStart) + 1,
-                modifiedTailIndex = index - tailStart,
-                modifiedValue = minOf(current - 1, target).toUByte(),
-            )
-        }
-
-        if (current > 0) {
-            val target = current / 2
-            return buildSplicedModified(
-                source = source,
-                prefixEndExclusive = prefixEndExclusive,
-                tailStart = tailStart,
-                tailCopyLength = (index - tailStart) + 1,
-                modifiedTailIndex = index - tailStart,
-                modifiedValue = minOf(current - 1, target).toUByte(),
-            )
-        }
-    }
-
-    error("Invalid fractional index: missing valid decrement point")
-}
-
-internal fun FractionalIndexGeneratorCore.spliceAfterSpread(
-    source: UByteArray,
-    prefixEndExclusive: Int,
-    tailStart: Int,
-): UByteArray {
-    for (index in tailStart until source.size) {
-        val current = source[index].toInt()
-
-        if (current < TERMINATOR_INT) {
-            val towardTerminator = current + maxOf(1, (TERMINATOR_INT - current) / 2)
-            return buildSplicedModified(
-                source = source,
-                prefixEndExclusive = prefixEndExclusive,
-                tailStart = tailStart,
-                tailCopyLength = (index - tailStart) + 1,
-                modifiedTailIndex = index - tailStart,
-                modifiedValue = maxOf(current + 1, towardTerminator).toUByte(),
-            )
-        }
-
-        if (current < UBYTE_MAX_INT) {
-            val towardTop = current + maxOf(1, (UBYTE_MAX_INT - current) / 2)
-            return buildSplicedModified(
-                source = source,
-                prefixEndExclusive = prefixEndExclusive,
-                tailStart = tailStart,
-                tailCopyLength = (index - tailStart) + 1,
-                modifiedTailIndex = index - tailStart,
-                modifiedValue = maxOf(current + 1, towardTop).toUByte(),
-            )
-        }
-    }
-
-    error("Invalid fractional index: missing valid increment point")
-}
-
-internal fun FractionalIndexGeneratorCore.buildSplicedCopy(
-    source: UByteArray,
-    prefixEndExclusive: Int,
-    tailStart: Int,
-    tailCopyLength: Int,
-): UByteArray {
-    val out = UByteArray(prefixEndExclusive + tailCopyLength + 1)
-
-    if (prefixEndExclusive > 0) {
-        source.copyInto(
-            destination = out,
-            destinationOffset = 0,
-            startIndex = 0,
-            endIndex = prefixEndExclusive,
-        )
-    }
-
-    if (tailCopyLength > 0) {
-        source.copyInto(
-            destination = out,
-            destinationOffset = prefixEndExclusive,
-            startIndex = tailStart,
-            endIndex = tailStart + tailCopyLength,
-        )
-    }
-
-    out[out.lastIndex] = TERMINATOR
-    return out
-}
-
-internal fun FractionalIndexGeneratorCore.buildSplicedModified(
-    source: UByteArray,
-    prefixEndExclusive: Int,
-    tailStart: Int,
-    tailCopyLength: Int,
-    modifiedTailIndex: Int,
-    modifiedValue: UByte,
-): UByteArray {
-    val out = buildSplicedCopy(
-        source = source,
-        prefixEndExclusive = prefixEndExclusive,
-        tailStart = tailStart,
-        tailCopyLength = tailCopyLength,
-    )
-    out[prefixEndExclusive + modifiedTailIndex] = modifiedValue
-    return out
-}
-
-internal fun UByteArray.terminatedCopyOfRange(
-    fromIndex: Int,
-    toIndex: Int,
-): UByteArray {
-    val out = UByteArray((toIndex - fromIndex) + 1)
-    this.copyInto(out, destinationOffset = 0, startIndex = fromIndex, endIndex = toIndex)
-    out[out.lastIndex] = TERMINATOR
+    out[index] = value.toUByte()
+    out[size - 1] = TERMINATOR
     return out
 }
