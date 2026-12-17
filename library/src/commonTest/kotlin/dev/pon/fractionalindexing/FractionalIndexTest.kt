@@ -535,6 +535,8 @@ class FractionalIndexTest {
                 assertContentEquals(minor, parsed.minor)
                 val root = FractionalIndex.fromMajorMinor(major, ubyteArrayOf(FractionalIndex.TERMINATOR))
                 assertEquals(root, FractionalIndex.fromMajor(major))
+                assertEquals(parsed, root.withOwnedMinor(minor.copyOf()))
+                assertEquals(root, parsed.withOwnedMinor(ubyteArrayOf(FractionalIndex.TERMINATOR)))
             }
         }
     }

@@ -23,6 +23,8 @@ class CoreAdjacentStepTest {
         for (byte in 0..255) {
             val value = byte.toUByte()
             checkSteps(1L, ubyteArrayOf(value, TERMINATOR))
+            checkSteps(-42L, ubyteArrayOf(0u, 0u, value, TERMINATOR))
+            checkSteps(42L, ubyteArrayOf(255u, 255u, value, TERMINATOR))
             checkSteps(-42L, ubyteArrayOf(0u, 0u, value, 0u, 0u, TERMINATOR))
             checkSteps(42L, ubyteArrayOf(255u, 255u, value, 255u, 255u, TERMINATOR))
             if (byte in FractionalIndex.COMPACT_FIRST_MIN..FractionalIndex.COMPACT_FIRST_MAX) {

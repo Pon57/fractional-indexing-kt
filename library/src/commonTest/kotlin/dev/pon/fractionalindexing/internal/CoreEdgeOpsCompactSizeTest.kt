@@ -144,6 +144,19 @@ class CoreEdgeOpsCompactSizeTest {
     }
 
     @Test
+    fun rootSteps_extendOnlyWhenTheNextMagnitudeNeedsAWiderHeader() {
+        val boundaries = listOf(41L, 4137L) + (16..56 step 8).map { (1L shl it) - 1 }
+        for (magnitude in boundaries) {
+            val positive = FractionalIndex.fromMajor(magnitude)
+            val negative = FractionalIndex.fromMajor(-magnitude)
+            assertEquals(FractionalIndex.fromMajor(magnitude - 1), core.before(positive))
+            assertEquals(FractionalIndex.fromMajor(1 - magnitude), core.after(negative))
+            assertEquals(FractionalIndex.fromMajorMinor(magnitude, ubyteArrayOf(0x81u, 0x80u)), core.after(positive))
+            assertEquals(FractionalIndex.fromMajorMinor(-magnitude, ubyteArrayOf(0x7fu, 0x80u)), core.before(negative))
+        }
+    }
+
+    @Test
     fun edgeInsert_keepsTheMajorOnLengthTiesAndAtLongLimits() {
         // Moving from magnitude 41 to 42 would add a header byte.
         assertEquals("e88180", core.after(FractionalIndex.fromHexStringOrThrow("e880")).toHexString())

@@ -111,6 +111,11 @@ internal fun FractionalIndexGeneratorCore.adjacentStep(
 ): MinorStep {
     val current = anchor.minor[pivot].toInt()
     val spread = if (fromLeft) spreadAfter(current) else spreadBefore(current)
+    // If the pivot is followed only by a terminator, any wider gap
+    // saves one byte, with no carry or compact boundary to score.
+    if (anchor.major != 0L && anchor.minor.size == pivot + 2) {
+        return if (abs(current - spread.value) > 1) spread else minimal
+    }
     if (minimal == spread) return minimal
     if (anchor.major == 0L && spread.compactSizeOrNegative(pivot) < 0) return minimal
 

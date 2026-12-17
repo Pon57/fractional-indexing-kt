@@ -20,11 +20,16 @@ public class FractionalIndex private constructor(
     private var cachedHashCode: Long = 0L
     internal val encodedLength: Int get() = unsafeRawBytes.size
 
-    // Generation has already established that the owned minor is valid
-    // for this major. Reuse its encoded header length.
-    internal fun withOwnedMinor(bytes: UByteArray): FractionalIndex =
-        if (major == 0L) fromCompactMinorUnsafe(bytes)
-        else encode(major, bytes, encodedLength - minor.size)
+    // The generated minor belongs to this major. Only its suffix changes,
+    // so reuse the encoded header, including the sign and width.
+    internal fun withOwnedMinor(bytes: UByteArray): FractionalIndex {
+        if (major == 0L) return fromCompactMinorUnsafe(bytes)
+        val header = encodedLength - minor.size
+        val raw = UByteArray(header + bytes.size)
+        unsafeRawBytes.copyInto(raw, endIndex = header)
+        bytes.copyInto(raw, destinationOffset = header)
+        return FractionalIndex(raw, major, bytes)
+    }
 
     /**
      * Returns a defensive copy of the raw bytes backing this index.
