@@ -40,11 +40,11 @@ private class FallbackRange(
 
         // The even plan omits the center first, then replaces a key on either side.
         val evenPlan = if (needEvenPlan && left != null && right != null) {
-            minOf(
-                FallbackPlan(lower, upper, left.full, null, right.full),
-                FallbackPlan(lower, upper, left.full, center, right.shorter),
-                FallbackPlan(lower, upper, left.shorter, center, right.full),
-            )
+            val omitted = FallbackPlan(lower, upper, left.full, null, right.full)
+            val shorterRight = FallbackPlan(lower, upper, left.full, center, right.shorter)
+            val shorterLeft = FallbackPlan(lower, upper, left.shorter, center, right.full)
+            val best = if (shorterRight < omitted) shorterRight else omitted
+            if (shorterLeft < best) shorterLeft else best
         } else null
 
         if (even) {
@@ -65,7 +65,7 @@ private class FallbackPlan(
     private val left: FallbackPlan?,
     private val center: FractionalIndex?,
     private val right: FallbackPlan?,
-) : Comparable<FallbackPlan> {
+) {
     val first: FractionalIndex = left?.first ?: checkNotNull(center)
     val last: FractionalIndex = right?.last ?: checkNotNull(center)
     val leading: Int = left?.leading ?: gap(lower, first)
@@ -97,7 +97,7 @@ private class FallbackPlan(
             (right?.internalNextTotalLength ?: 0L) + leftGap + rightGap
     }
 
-    override fun compareTo(other: FallbackPlan): Int = compareProfiles(
+    operator fun compareTo(other: FallbackPlan): Int = compareProfiles(
         maxLength, other.maxLength, totalLength, other.totalLength,
     ) {
         compareLengthTotals(nextMaxLength, other.nextMaxLength, nextTotalLength, other.nextTotalLength)
