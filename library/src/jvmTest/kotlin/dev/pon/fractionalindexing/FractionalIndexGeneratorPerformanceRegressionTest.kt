@@ -1,6 +1,7 @@
 package dev.pon.fractionalindexing
 
 import java.lang.ref.Reference
+import java.util.Collections
 import java.util.Locale
 import kotlin.random.Random
 import kotlin.system.measureNanoTime
@@ -18,14 +19,17 @@ class FractionalIndexGeneratorPerformanceRegressionTest {
         val right: FractionalIndex?,
     )
 
-    private data class ThroughputProfile(
-        val appendAfterNsPerOp: Double,
-        val adjacentBetweenNsPerOp: Double,
-        val randomInsertNsPerOp: Double,
-        val edgeToInnerMoveNsPerOp: Double,
-        val boundedRebalanceNsPerKey: Double,
-        val adjacentMajorsNsPerOp: Double,
-        val singlePivotNsPerKey: Double,
+    private data class Timing(
+        val metric: String,
+        val nanos: Double,
+        val budget: Double?,
+    )
+
+    private data class RebalanceRequest(
+        val count: Int,
+        val lower: FractionalIndex?,
+        val upper: FractionalIndex?,
+        val iterations: Int,
     )
 
     private data class MemoryWorkloadObservation(
@@ -41,51 +45,15 @@ class FractionalIndexGeneratorPerformanceRegressionTest {
 
     @Test
     fun performanceRegression_absoluteBudget_staysWithinBudget() {
-        val profile = getOrMeasureProfile()
-        assertTrue(
-            profile.appendAfterNsPerOp <= MAX_APPEND_ABSOLUTE_NS_PER_OP,
-            "append-after absolute budget regressed: profile=$profile",
-        )
-        assertTrue(
-            profile.adjacentBetweenNsPerOp <= MAX_ADJACENT_ABSOLUTE_NS_PER_OP,
-            "adjacent-between absolute budget regressed: profile=$profile",
-        )
-        assertTrue(
-            profile.randomInsertNsPerOp <= MAX_RANDOM_INSERT_ABSOLUTE_NS_PER_OP,
-            "random-insert absolute budget regressed: profile=$profile",
-        )
-        assertTrue(
-            profile.edgeToInnerMoveNsPerOp <= MAX_MOVE_ABSOLUTE_NS_PER_OP,
-            "edge-to-inner-move absolute budget regressed: profile=$profile",
-        )
-        assertTrue(
-            profile.boundedRebalanceNsPerKey <= MAX_BOUNDED_REBALANCE_ABSOLUTE_NS_PER_KEY,
-            "bounded-rebalance absolute budget regressed: profile=$profile",
-        )
+        val timings = measureThroughputProfile()
+        logMemoryObservation(measureMemoryObservation())
+
+        // The confirmation runner enforces the same limits, with its own measurements.
+        val failures = timings.filterNot { it.budget == null || it.nanos <= it.budget }
+        assertTrue(failures.isEmpty(), "JVM performance budgets exceeded: $failures")
     }
 
-    private fun getOrMeasureProfile(): ThroughputProfile {
-        val cached = cachedProfile
-        if (cached != null) return cached
-
-        val measured = measureThroughputProfile()
-        cachedProfile = measured
-        logProfile(measured)
-        val memory = getOrMeasureMemoryObservation()
-        logMemoryObservation(memory)
-        return measured
-    }
-
-    private fun getOrMeasureMemoryObservation(): MemoryObservation {
-        val cached = cachedMemoryObservation
-        if (cached != null) return cached
-
-        val measured = measureMemoryObservation()
-        cachedMemoryObservation = measured
-        return measured
-    }
-
-    private fun measureThroughputProfile(): ThroughputProfile {
+    private fun measureThroughputProfile(): List<Timing> {
         // Build evolving-list scenarios outside the timed blocks so list shifts and setup do not
         // get attributed to FractionalIndex generation.
         val randomInsertRequests = buildRandomInsertRequests(
@@ -122,16 +90,44 @@ class FractionalIndexGeneratorPerformanceRegressionTest {
             runBoundedRebalance(count = REBALANCE_COUNT)
         }
 
-        return ThroughputProfile(
-            appendAfterNsPerOp = appendNs.toDouble() / APPEND_STEPS.toDouble(),
-            adjacentBetweenNsPerOp = adjacentNs.toDouble() / (ADJACENT_STEPS.toDouble() * 2.0),
-            randomInsertNsPerOp = randomInsertNs.toDouble() / INSERT_STEPS.toDouble(),
-            edgeToInnerMoveNsPerOp = edgeToInnerMoveNs.toDouble() / MOVE_STEPS.toDouble(),
-            boundedRebalanceNsPerKey = rebalanceNs.toDouble() / REBALANCE_COUNT.toDouble(),
-            // Observe these separately after the original five timed workloads.
-            adjacentMajorsNsPerOp = measureAdjacentMajors(),
-            singlePivotNsPerKey = measureSinglePivot(),
+        // Measure mixed counts last so the extra warm-up does not affect earlier timings.
+        val adjacentMajors = measureAdjacentMajors()
+        val singlePivot = measureSinglePivot()
+        val mixedZero = measureMixedZeroRebalance()
+
+        val appendPerOp = appendNs.toDouble() / APPEND_STEPS
+        val adjacent = adjacentNs.toDouble() / (ADJACENT_STEPS * 2.0)
+        val random = randomInsertNs.toDouble() / INSERT_STEPS
+        val move = edgeToInnerMoveNs.toDouble() / MOVE_STEPS
+        // Calibrated on 05790c9 with ten Performance Observation runs and local JVM profiles.
+        // A null budget records the timing without enforcing a limit.
+        val timings = listOf(
+            Timing("append_ns_per_op", appendPerOp, 125.0),
+            Timing("adjacent_ns_per_op", adjacent, 1_200.0),
+            Timing("random_insert_ns_per_op", random, 220.0),
+            Timing("edge_move_ns_per_op", move, 250.0),
+            Timing("bounded_rebalance_ns_per_key", rebalanceNs.toDouble() / REBALANCE_COUNT, 550.0),
+            Timing("adjacent_majors_ns_per_op", adjacentMajors, 250.0),
+            Timing("single_pivot_ns_per_key", singlePivot, 100.0),
+            Timing("mixed_zero_rebalance_ns_per_op", mixedZero, null),
         )
+
+        println(
+            buildString {
+                append("PERF_PROFILE")
+                for (timing in timings) append(" ${timing.metric}=${formatDecimal(timing.nanos)}")
+                append(" adjacent_vs_append=${formatDecimal(adjacent / appendPerOp)}")
+                append(" random_insert_vs_append=${formatDecimal(random / appendPerOp)}")
+                append(" adjacent_vs_random_insert=${formatDecimal(adjacent / random)}")
+                append(" append_vs_random_insert=${formatDecimal(appendPerOp / random)}")
+                append(" move_vs_random_insert=${formatDecimal(move / random)}")
+            },
+        )
+        for (timing in timings) {
+            val limit = timing.budget?.let(::formatDecimal) ?: "observe"
+            println("PERF_METRIC ${timing.metric} ${formatDecimal(timing.nanos)} $limit")
+        }
+        return timings
     }
 
     private fun measureAdjacentMajors(): Double {
@@ -162,42 +158,44 @@ class FractionalIndexGeneratorPerformanceRegressionTest {
         return medianNanos(SAMPLE_COUNT) { runBatch() }.toDouble() / (batches * count)
     }
 
-    private fun logProfile(profile: ThroughputProfile) {
-        val adjacentVsAppend = profile.adjacentBetweenNsPerOp / profile.appendAfterNsPerOp
-        val randomInsertVsAppend = profile.randomInsertNsPerOp / profile.appendAfterNsPerOp
-        val adjacentVsRandomInsert = profile.adjacentBetweenNsPerOp / profile.randomInsertNsPerOp
-        val appendVsRandomInsert = profile.appendAfterNsPerOp / profile.randomInsertNsPerOp
-        val moveVsRandomInsert = profile.edgeToInnerMoveNsPerOp / profile.randomInsertNsPerOp
-
-        println(
-            buildString {
-                append("PERF_PROFILE ")
-                append("append_ns_per_op=")
-                append(formatDecimal(profile.appendAfterNsPerOp))
-                append(" adjacent_ns_per_op=")
-                append(formatDecimal(profile.adjacentBetweenNsPerOp))
-                append(" random_insert_ns_per_op=")
-                append(formatDecimal(profile.randomInsertNsPerOp))
-                append(" edge_move_ns_per_op=")
-                append(formatDecimal(profile.edgeToInnerMoveNsPerOp))
-                append(" bounded_rebalance_ns_per_key=")
-                append(formatDecimal(profile.boundedRebalanceNsPerKey))
-                append(" adjacent_majors_ns_per_op=")
-                append(formatDecimal(profile.adjacentMajorsNsPerOp))
-                append(" single_pivot_ns_per_key=")
-                append(formatDecimal(profile.singlePivotNsPerKey))
-                append(" adjacent_vs_append=")
-                append(formatDecimal(adjacentVsAppend))
-                append(" random_insert_vs_append=")
-                append(formatDecimal(randomInsertVsAppend))
-                append(" adjacent_vs_random_insert=")
-                append(formatDecimal(adjacentVsRandomInsert))
-                append(" append_vs_random_insert=")
-                append(formatDecimal(appendVsRandomInsert))
-                append(" move_vs_random_insert=")
-                append(formatDecimal(moveVsRandomInsert))
-            },
+    private fun measureMixedZeroRebalance(): Double {
+        // A zero-only loop can hide regressions in how the JVM compiles the shared call site.
+        val lower = FractionalIndex.fromHexStringOrThrow("7f80")
+        val upper = FractionalIndex.fromHexStringOrThrow("8080")
+        val center = FractionalIndex.default()
+        val empty = RebalanceRequest(0, upper, lower, 16_384) // Reversed bounds must be ignored.
+        val requests = arrayListOf(
+            empty,
+            RebalanceRequest(1, center, center, 16_384),
+            RebalanceRequest(2, lower, upper, 16_384),
+            RebalanceRequest(1, null, null, 8_192),
+            RebalanceRequest(64, null, null, 128),
+            RebalanceRequest(64, lower, null, 128),
+            RebalanceRequest(64, null, upper, 128),
+            RebalanceRequest(REBALANCE_COUNT, null, null, 1),
+            RebalanceRequest(REBALANCE_COUNT, lower, null, 1),
+            RebalanceRequest(REBALANCE_COUNT, null, upper, 1),
         )
+        // Reuse a power-of-two buffer to keep results observable without retaining every list.
+        val sink = arrayOfNulls<List<FractionalIndex>>(128)
+        val samples = LongArray(31)
+        for (round in -180 until samples.size) {
+            Collections.rotate(requests, 1)
+            for (request in requests) {
+                val nanos = measureNanoTime {
+                    repeat(request.iterations) { i ->
+                        sink[i and sink.lastIndex] = FractionalIndexGenerator.rebalanceOrThrow(
+                            request.count, request.lower, request.upper,
+                        )
+                    }
+                }
+                check(sink[0]?.size == request.count) { "Unexpected rebalance size for $request" }
+                if (round >= 0 && request === empty) samples[round] = nanos
+                sink.fill(null)
+            }
+        }
+        samples.sort()
+        return samples[samples.size / 2].toDouble() / empty.iterations
     }
 
     private fun logMemoryObservation(observation: MemoryObservation) {
@@ -466,22 +464,7 @@ class FractionalIndexGeneratorPerformanceRegressionTest {
         private const val MOVE_INITIAL_SIZE = 256
         private const val REBALANCE_COUNT = 10_000
 
-        // Absolute budgets are enforced when this opt-in performance test runs.
-        // CI confirms an initial failure with one fresh measurement so a transient
-        // shared-runner slowdown does not look like a deterministic regression.
-        private const val MAX_APPEND_ABSOLUTE_NS_PER_OP = 160.0
-        private const val MAX_ADJACENT_ABSOLUTE_NS_PER_OP = 1850.0
-        private const val MAX_RANDOM_INSERT_ABSOLUTE_NS_PER_OP = 220.0
-        private const val MAX_MOVE_ABSOLUTE_NS_PER_OP = 325.0
-        private const val MAX_BOUNDED_REBALANCE_ABSOLUTE_NS_PER_KEY = 2_300.0
-
         private const val MEMORY_SAMPLE_INTERVAL = 64
-
-        @Volatile
-        private var cachedProfile: ThroughputProfile? = null
-
-        @Volatile
-        private var cachedMemoryObservation: MemoryObservation? = null
 
         @Volatile
         private var blackhole: Long = 0L

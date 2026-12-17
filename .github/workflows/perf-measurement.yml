@@ -53,15 +53,17 @@ jobs:
           fi
 
           profile_line="$(
-            grep -Rho -m1 'PERF_PROFILE [^<]*' library/build/test-results/jvmTest 2>/dev/null | head -n1 || true
+            grep -ho -m1 'PERF_PROFILE [^<]*' library/build/test-results/jvmTest/*.xml 2>/dev/null | head -n1 || true
           )"
           memory_line="$(
-            grep -Rho -m1 'PERF_MEMORY [^<]*' library/build/test-results/jvmTest 2>/dev/null | head -n1 || true
+            grep -ho -m1 'PERF_MEMORY [^<]*' library/build/test-results/jvmTest/*.xml 2>/dev/null | head -n1 || true
           )"
           {
             echo "measurement=$MEASUREMENT result=$result"
             if [ -n "$profile_line" ]; then
               echo "$profile_line"
+              # The test emits the limits it actually checked alongside each timing.
+              grep -ho 'PERF_METRIC [^<]*' library/build/test-results/jvmTest/*.xml
             fi
             if [ -n "$memory_line" ]; then
               echo "$memory_line"
@@ -105,20 +107,11 @@ jobs:
               echo '```text'
               echo "$profile_line"
               echo '```'
-              append="$(echo "$profile_line" | sed -E 's/.*append_ns_per_op=([0-9.]+).*/\1/')"
-              adjacent="$(echo "$profile_line" | sed -E 's/.*adjacent_ns_per_op=([0-9.]+).*/\1/')"
-              random_insert="$(echo "$profile_line" | sed -E 's/.*random_insert_ns_per_op=([0-9.]+).*/\1/')"
-              edge_move="$(echo "$profile_line" | sed -E 's/.*edge_move_ns_per_op=([0-9.]+).*/\1/')"
-              bounded_rebalance="$(echo "$profile_line" | sed -E 's/.*bounded_rebalance_ns_per_key=([0-9.]+).*/\1/')"
               echo ""
               echo "### Absolute Metrics"
               echo "| Metric | Measured | Budget |"
               echo "|---|---:|---:|"
-              echo "| append (ns/op) | $append | 160.0 |"
-              echo "| adjacent-between (ns/op) | $adjacent | 1850.0 |"
-              echo "| random-insert (ns/op) | $random_insert | 220.0 |"
-              echo "| edge-to-inner-move (ns/op) | $edge_move | 325.0 |"
-              echo "| bounded rebalance (ns/key) | $bounded_rebalance | 2300.0 |"
+              awk '$1 == "PERF_METRIC" { printf "| %s | %s | %s |\n", $2, $3, $4 }' perf-observation-measurement.log
             else
               echo "- PERF_PROFILE line not found in log."
             fi

@@ -167,6 +167,11 @@ Run `./gradlew jsNodeTest wasmJsNodeTest jsBrowserTest --no-configuration-cache`
 - The scheduled/manual performance observation workflow (`.github/workflows/perf-observation.yml`) runs the strict
   wall-clock budgets, confirms an initial failure on a separate runner, and archives each measurement's profile,
   memory observation, and test report. Setup failures or missing measurements fail the workflow.
+- The workflow summary reads the measured values and budgets from the JVM test. The adjacent-major insertion
+  and 260-key single-pivot rebalance have separate limits from the original five workloads.
+- The mixed zero-count measurement rotates reversed endpoints at count zero among nine other requests
+  with counts of 1, 2, 64 and 10,000. It reports the median over 31 rounds after 180 warm-up rounds.
+  The test checks result sizes, but the zero-count timing is observation-only while CI samples accumulate.
 - Run the JVM perf regression test locally with:
   - `./gradlew :library:jvmTest -PrunPerformanceTests=true --tests dev.pon.fractionalindexing.FractionalIndexGeneratorPerformanceRegressionTest --rerun-tasks --no-configuration-cache`
 - Compare absolute timings on equivalent hardware; local results from different machines are observational.
