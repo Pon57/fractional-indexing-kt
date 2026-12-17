@@ -1,6 +1,6 @@
 {
   "name": "fractional-indexing-library-test",
-  "version": "2.1.2",
+  "version": "2.2.0",
   "main": "kotlin/fractional-indexing-library-test.js",
   "devDependencies": {
     "mocha": "11.8.0",
