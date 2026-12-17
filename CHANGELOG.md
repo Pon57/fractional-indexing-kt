@@ -1,5 +1,30 @@
 # Changelog
 
+## [v2.2.0](https://github.com/Pon57/fractional-indexing-kt/compare/v2.1.2...v2.2.0) - 2026-12-17
+
+### General Changes
+- ci: let setup-gradle manage the Gradle cache by @Pon57 in https://github.com/Pon57/fractional-indexing-kt/pull/185
+- fix(deps): update Kotlin/JS test dependencies flagged by npm audit by @Pon57 in https://github.com/Pon57/fractional-indexing-kt/pull/194
+- ci: use Renovate for Kotlin/JS lock maintenance and Playwright for browser tests by @Pon57 in https://github.com/Pon57/fractional-indexing-kt/pull/195
+- Fix asset link in README by @Pon57 in https://github.com/Pon57/fractional-indexing-kt/pull/196
+- ci: lock GitHub Actions dependencies and verify workflow changes by @Pon57 in https://github.com/Pon57/fractional-indexing-kt/pull/197
+- build: lock Gradle dependencies and verify reproducible regeneration by @Pon57 in https://github.com/Pon57/fractional-indexing-kt/pull/198
+- refactor: simplify rebalance validation and regression tests by @Pon57 in https://github.com/Pon57/fractional-indexing-kt/pull/199
+- refactor: simplify rebalance candidate selection and scoring by @Pon57 in https://github.com/Pon57/fractional-indexing-kt/pull/200
+- Simplify rebalance planning and avoid boxing compact minors by @Pon57 in https://github.com/Pon57/fractional-indexing-kt/pull/201
+- perf: simplify key generation and rebalance scoring by @Pon57 in https://github.com/Pon57/fractional-indexing-kt/pull/202
+- test: recalibrate JVM performance budgets after #202 by @Pon57 in https://github.com/Pon57/fractional-indexing-kt/pull/203
+### Dependency Updates
+- fix(deps): update kotest to v6.2.7 by @renovate[bot] in https://github.com/Pon57/fractional-indexing-kt/pull/182
+- chore(deps): update actions/setup-java action to v6.3.0 by @renovate[bot] in https://github.com/Pon57/fractional-indexing-kt/pull/184
+- chore(deps): update actions/create-github-app-token action to v3.4.0 by @renovate[bot] in https://github.com/Pon57/fractional-indexing-kt/pull/186
+- chore(deps): update gradle to v9.9.2 by @renovate[bot] in https://github.com/Pon57/fractional-indexing-kt/pull/187
+- chore(deps): update dependency com.android.kotlin.multiplatform.library to v9.5.2 by @renovate[bot] in https://github.com/Pon57/fractional-indexing-kt/pull/188
+- chore(deps): update dependency com.android.kotlin.multiplatform.library to v9.5.3 by @renovate[bot] in https://github.com/Pon57/fractional-indexing-kt/pull/189
+- chore(deps): update gradle to v9.9.3 by @renovate[bot] in https://github.com/Pon57/fractional-indexing-kt/pull/190
+- chore(deps): update gradle to v9.9.4 [security] by @renovate[bot] in https://github.com/Pon57/fractional-indexing-kt/pull/193
+- chore(deps): update dependency org.jetbrains.kotlin.multiplatform to v2.5.0 by @renovate[bot] in https://github.com/Pon57/fractional-indexing-kt/pull/191
+
 ## [v2.1.2](https://github.com/Pon57/fractional-indexing-kt/compare/v2.1.1...v2.1.2) - 2026-11-18
 
 ### Bug Fixes
