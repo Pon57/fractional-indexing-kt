@@ -1,5 +1,12 @@
 # Changelog
 
+## [v2.2.1](https://github.com/Pon57/fractional-indexing-kt/compare/v2.2.0...v2.2.1) - 2026-12-26
+
+### Dependency Updates
+- chore(deps): update gradle/actions action to v6.5.0 by @renovate[bot] in https://github.com/Pon57/fractional-indexing-kt/pull/204
+- chore(deps): lock file maintenance by @renovate[bot] in https://github.com/Pon57/fractional-indexing-kt/pull/206
+- chore(deps): update songmu/tagpr action to v1.22.1 by @renovate[bot] in https://github.com/Pon57/fractional-indexing-kt/pull/208
+
 ## [v2.2.0](https://github.com/Pon57/fractional-indexing-kt/compare/v2.1.2...v2.2.0) - 2026-12-17
 
 ### General Changes
