@@ -1,5 +1,7 @@
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonParser
+import org.jetbrains.kotlin.gradle.targets.js.nodejs.NodeJsRootExtension
 import org.jetbrains.kotlin.gradle.targets.js.nodejs.NodeJsRootPlugin
-import org.jetbrains.kotlin.gradle.targets.js.npm.NpmExtension
 
 plugins {
     alias(libs.plugins.android.kotlin.multiplatform.library) apply false
@@ -8,13 +10,23 @@ plugins {
 }
 
 plugins.withType<NodeJsRootPlugin> {
-    extensions.configure<NpmExtension>("kotlinNpm") {
-        // Mocha 12 breaks Kotlin's reporter. Remove these when Kotlin can use a newer Mocha.
-        // Match only the old major versions that Mocha 11 requests.
-        override("diff@7", "^8.0.3")
-        override("serialize-javascript@6", "^7.1.4")
-        override("glob@10", "^14.0.6")
-        override("minimatch@9", "^11.0.8")
+    // Mocha 12 breaks Kotlin's reporter. Keep these replacements local to Mocha 11's old ranges.
+    val mochaOverrides = mapOf(
+        "diff@7" to "^8.0.3",
+        "serialize-javascript@6" to "^7.1.4",
+        "glob@10" to "^15.0.14",
+        "minimatch@9" to "^11.0.25",
+    )
+    // Kotlin's npm DSL only supports flat overrides, which npm update can ignore in workspaces.
+    extensions.getByType<NodeJsRootExtension>().rootPackageJsonTaskProvider.configure {
+        inputs.property("mochaOverrides", mochaOverrides)
+        doLast {
+            val file = rootPackageJsonFile.get().asFile
+            val manifest = JsonParser.parseString(file.readText()).asJsonObject
+            val gson = GsonBuilder().setPrettyPrinting().create()
+            manifest.getAsJsonObject("overrides").add("mocha", gson.toJsonTree(mochaOverrides))
+            file.writeText(gson.toJson(manifest))
+        }
     }
 
     // npm tools read the workspace alongside the lock. Only an explicit upgrade writes snapshots.
