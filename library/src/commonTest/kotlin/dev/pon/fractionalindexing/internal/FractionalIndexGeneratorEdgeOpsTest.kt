@@ -3,7 +3,6 @@ package dev.pon.fractionalindexing.internal
 import dev.pon.fractionalindexing.FractionalIndex
 import dev.pon.fractionalindexing.FractionalIndexGenerator
 import io.kotest.property.checkAll
-import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -12,8 +11,8 @@ class FractionalIndexGeneratorEdgeOpsTest {
     private val fractionalIndexArb = FractionalIndexGeneratorTestFixtures.fractionalIndexArb
 
     @Test
-    fun before_producesValueSmallerThanOriginal() {
-        runTest {
+    fun before_producesValueSmallerThanOriginal() =
+        runIndexPropertyTest("before") {
             checkAll(fractionalIndexArb) { a ->
                 val generated = FractionalIndexGenerator.before(a)
                 assertTrue(
@@ -22,11 +21,10 @@ class FractionalIndexGeneratorEdgeOpsTest {
                 )
             }
         }
-    }
 
     @Test
-    fun after_producesValueGreaterThanOriginal() {
-        runTest {
+    fun after_producesValueGreaterThanOriginal() =
+        runIndexPropertyTest("after") {
             checkAll(fractionalIndexArb) { a ->
                 val generated = FractionalIndexGenerator.after(a)
                 assertTrue(
@@ -35,7 +33,6 @@ class FractionalIndexGeneratorEdgeOpsTest {
                 )
             }
         }
-    }
 
     @Test
     fun after_fromDefault_usesCompactSuccessorBeforeRegularEdgeGrowth() {

@@ -3,7 +3,6 @@ package dev.pon.fractionalindexing.internal
 import dev.pon.fractionalindexing.FractionalIndex
 import dev.pon.fractionalindexing.FractionalIndexGenerator
 import io.kotest.property.checkAll
-import kotlinx.coroutines.test.runTest
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -60,8 +59,8 @@ class FractionalIndexGeneratorOrderingScenariosTest {
     }
 
     @Test
-    fun between_producesValueStrictlyInsideBounds() {
-        runTest {
+    fun between_producesValueStrictlyInsideBounds() =
+        runIndexPropertyTest("between") {
             checkAll(fractionalIndexArb, fractionalIndexArb) { a, b ->
                 if (a == b) return@checkAll
 
@@ -79,11 +78,10 @@ class FractionalIndexGeneratorOrderingScenariosTest {
                 )
             }
         }
-    }
 
     @Test
-    fun allOperations_produceIndexesEndingWithTerminator() {
-        runTest {
+    fun allOperations_produceIndexesEndingWithTerminator() =
+        runIndexPropertyTest("terminator") {
             checkAll(fractionalIndexArb) { a ->
                 val before = FractionalIndexGenerator.before(a)
                 val after = FractionalIndexGenerator.after(a)
@@ -94,7 +92,6 @@ class FractionalIndexGeneratorOrderingScenariosTest {
                 assertEquals(FractionalIndex.TERMINATOR.toByte(), between.toByteArray().last())
             }
         }
-    }
 
     private fun assertStrictlyAscending(items: List<FractionalIndex>, step: Int) {
         for (i in 1 until items.size) {

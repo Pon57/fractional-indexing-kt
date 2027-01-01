@@ -2,9 +2,15 @@ package dev.pon.fractionalindexing.internal
 
 import dev.pon.fractionalindexing.FractionalIndex
 import dev.pon.fractionalindexing.FractionalIndexGenerator
+import io.kotest.common.ExperimentalKotest
+import io.kotest.core.descriptors.DescriptorPath
+import io.kotest.core.descriptors.DescriptorPathContextElement
 import io.kotest.property.Arb
 import io.kotest.property.arbitrary.arbitrary
 import io.kotest.property.arbitrary.int
+import kotlinx.coroutines.test.TestResult
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
 import kotlin.test.assertEquals
 
 internal object FractionalIndexGeneratorTestFixtures {
@@ -62,6 +68,15 @@ internal object FractionalIndexGeneratorTestFixtures {
         return current
     }
 }
+
+// kotlin.test doesn't supply a Kotest path. Give each property a stable path so Kotest
+// derives distinct inputs from the same replayable global seed.
+@OptIn(ExperimentalKotest::class)
+internal fun runIndexPropertyTest(scenario: String, testBody: suspend TestScope.() -> Unit): TestResult =
+    runTest(
+        context = DescriptorPathContextElement(DescriptorPath("FractionalIndexGenerator.$scenario")),
+        testBody = testBody,
+    )
 
 internal fun assertBetween(lower: String, upper: String, expected: String) {
     val left = FractionalIndex.fromHexStringOrThrow(lower)

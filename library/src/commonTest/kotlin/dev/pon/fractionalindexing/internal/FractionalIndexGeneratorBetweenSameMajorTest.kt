@@ -3,7 +3,6 @@ package dev.pon.fractionalindexing.internal
 import dev.pon.fractionalindexing.FractionalIndex
 import dev.pon.fractionalindexing.FractionalIndexGenerator
 import io.kotest.property.checkAll
-import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -94,8 +93,8 @@ class FractionalIndexGeneratorBetweenSameMajorTest {
     }
 
     @Test
-    fun between_withSameMajorBounds_producesValueStrictlyInsideBounds() {
-        runTest {
+    fun between_withSameMajorBounds_producesValueStrictlyInsideBounds() =
+        runIndexPropertyTest("betweenSameMajor") {
             checkAll(fractionalIndexArb, fractionalIndexArb) { a, b ->
                 if (a == b || a.major != b.major) return@checkAll
 
@@ -113,5 +112,4 @@ class FractionalIndexGeneratorBetweenSameMajorTest {
                 )
             }
         }
-    }
 }
